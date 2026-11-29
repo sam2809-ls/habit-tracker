@@ -15,7 +15,7 @@ import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, createUserWith
   from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { getFirestore, initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, getDoc, setDoc, updateDoc, deleteDoc, addDoc, collection, query, where,
   onSnapshot, arrayUnion, serverTimestamp, getDocs } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { initP25, renderP25, p25Progress, p25Week, p25Summary, p25View, p25Look } from "./p25.js?v=13";
+import { initP25, renderP25, p25Progress, p25Week, p25Summary, p25View, p25Look } from "./p25.js?v=14";
 import { initStudy, renderStudy, stopStudyAmb, renderBubble, openStudy, studyMode } from "./study.js?v=31";
 
 const app = initializeApp(firebaseConfig);
@@ -1699,6 +1699,7 @@ function planBind(root){
   root.querySelectorAll('[data-xdel]').forEach(b=>b.onclick=()=>{ const f=fun.find(x=>x.id===b.dataset.xdel); if(f&&confirm('Delete “'+f.title+'”'+(f.date?'':' (it repeats every week)')+'?')) deleteDoc(pRef(f.id)); });
   root.querySelectorAll('[data-xshare]').forEach(b=>b.onclick=()=>{ const f=fun.find(x=>x.id===b.dataset.xshare); if(f) updateDoc(pRef(f.id),{share:f.share===false}); });
   root.querySelectorAll('[data-xday]').forEach(b=>b.onclick=()=>{ schDay=b.dataset.xday; renderPlan(); });
+  root.querySelectorAll('[data-dgo]').forEach(b=>b.onclick=()=>openPlanAt('sched',b.dataset.dgo));
   root.querySelectorAll('[data-xgo]').forEach(b=>b.onclick=()=>{ schShow(pdate(todayStr(),+b.dataset.xgo)); renderPlan(); });
   root.querySelectorAll('[data-xwk]').forEach(b=>b.onclick=()=>{ schWk=b.dataset.xwk==='0'?0:schWk+(+b.dataset.xwk); schDay=''; renderPlan(); });
   root.querySelectorAll('[data-xpref]').forEach(b=>b.onclick=()=>setSchPref({cls:!schPref(me.uid).cls}));
@@ -1722,15 +1723,12 @@ function planTodayHTML(sc){
   const t=todayStr(), L=myTasks().filter(f=>f.date===t), X=choresOn(null,t), K=xOn(t), n=L.length+X.length+K.n, dn=L.filter(f=>f.done).length+X.filter(f=>choreDone(f,t)).length+K.dn;
   return `<section class="card" style="margin-bottom:14px" aria-label="Today's tasks"><div class="row" style="justify-content:space-between;align-items:center"><h2>📝 Today</h2><span class="muted">${n?`${dn}/${n} done`:'Nothing planned yet'}</span></div>${L.map(pTaskRow).join('')}${X.map(f=>chRow(f,t)).join('')}${K.html}${examLine()}${enQuick()}${pAddRow(sc,t,'Add something for today…')}</section>`;
 }
-function renderPlanBox(){
-  const el=$('planbox'); if(!el||!me) return;
-  setPlanHTML(el,planTodayHTML('d'));
-}
+function renderPlanBox(){ /* the Today card now lives in the planner; the 📝 Today capsule opens it */ }
 /* the small 📝 chip in the header shows how many of today's tasks are left */
 function renderPlanChip(){
   const b=$('planbtn'); if(!b||!me) return;
   const t=todayStr(), L=myTasks().filter(f=>f.date===t), X=choresOn(null,t), K=xOn(t), n=L.length+X.length+K.n, left=L.filter(f=>!f.done).length+X.filter(f=>!choreDone(f,t)).length+(K.n-K.dn);
-  b.innerHTML=`<span aria-hidden="true">📝</span>${n?`<span class="pbub">${left||'✓'}</span>`:''}`;
+  b.innerHTML=`<span aria-hidden="true">📝 Today</span>${n?`<span class="pbub">${left||'✓'}</span>`:''}`;
   b.setAttribute('aria-label','Planner'+(n?(left?`: ${left} left today`:': all done today'):''));
 }
 function errandsHTML(){ const E=myTasks().filter(f=>!f.date);
@@ -2469,6 +2467,9 @@ const applyQ=()=>{ const on=prayRoom()&&qopen; $('v-quran').classList.toggle('op
 const setQ=o=>{ qopen=o; if(!o) quranRead=null; applyQ(); if(o) setTimeout(()=>{ const c=$(quranRead!=null?'qw':'qclose'); c&&c.focus(); },380); };
 const goTab=t=>{ if(t==='pray'){ openStudy('pray'); return; } if(t==='p25' && tab!=='p25') prevTab=tab; tab=t; qopen=false; setRail(false); window.scrollTo({top:0}); render(); };
 document.querySelectorAll('.tab').forEach(b => b.onclick = () => goTab(b.dataset.tab));
+const openPlanAt=(tabName,ds)=>{ planTab=tabName; if(ds) schShow(ds); else schDay=''; renderPlan(); $('planmodal').classList.remove('hidden'); document.body.style.overflow='hidden'; $('planmodal').scrollTop=0; };
+$('qsched').onclick=()=>openPlanAt('sched',todayStr());
+$('qweek').onclick=()=>openPlanAt('plan','');
 $('duo').onclick=e=>{ const c=e.target.closest('.dcard'); if(!c) return; if(c.dataset.setup){ goTab('p25'); return; } if(c.dataset.u){ avU=c.dataset.u; avWk=false; renderAv(); $('avmodal').classList.remove('hidden'); } };
 $('avmodal').onclick=e=>{ if(e.target===$('avmodal')) $('avmodal').classList.add('hidden'); };
 $('p25back').onclick=()=>goTab(prevTab||'dash');
@@ -2504,16 +2505,14 @@ function updateBadge(){
   const card=(sm,u,mine)=>{
     const nm=esc(nameOf(u));
     if(!sm) return mine
-      ? `<button class="dcard me" data-setup="1" aria-label="Set up my avatar"><span class="dl"><b>${nm}</b><small>Tap to set up your avatar</small></span></button>`
-      : `<div class="dcard"><span class="dl"><b>${nm}</b><small>hasn’t shared an avatar yet</small></span></div>`;
+      ? `<button class="dcard me empty" data-setup="1" aria-label="Set up my avatar" title="Set up your avatar">＋</button>`
+      : `<div class="dcard empty" aria-label="${nm} hasn’t shared an avatar yet" title="${nm} hasn’t shared an avatar yet">?</div>`;
     avSm[u]=sm;
-    const v=p25View(sm,44,{pr:{t:prayN(u,todayStr()),y:prayN(u,lastDays(2)[0])},rd:couple?readiness():0,mini:true});
-    const xpbar=sm.x!=null?`<span class="dxp"><i style="width:${Math.max(4,sm.xb||0)}%"></i></span>`:'';
-    const inner=`${v.svg}<span class="dl"><b>${nm}</b><small>Lv ${sm.lv} · ${esc(sm.title)}${v.sk?` · 🔥${v.sk}`:''}</small>${xpbar}</span>`;
-    return `<button class="dcard${mine?' me':''}" data-u="${esc(u)}" aria-label="Open ${nm}’s avatar">${inner}</button>`;
+    const v=p25View(sm,54,{pr:{t:prayN(u,todayStr()),y:prayN(u,lastDays(2)[0])},rd:couple?readiness():0,mini:true});
+    return `<button class="dcard${mine?' me':''}" data-u="${esc(u)}" aria-label="Open ${nm}’s avatar, level ${sm.lv}, ${v.sk||0} day streak" title="${nm} · Lv ${sm.lv} · ${esc(sm.title)}"><span class="dface">${v.svg}<span class="dstk">🔥${v.sk||0}</span></span></button>`;
   };
   const mine=p25Summary(true), th=pid&&fun.find(f=>f.kind==='char'&&f.uid===pid);
-  d.innerHTML=card(mine,me.uid,true)+(pid?card(th||null,pid,false):`<div class="dcard"><span class="dl"><b>Partner</b><small>will show here once they join</small></span></div>`);
+  d.innerHTML=card(mine,me.uid,true)+(pid?card(th||null,pid,false):`<div class="dcard empty" title="Your partner will show here once they join" aria-label="Partner will show here once they join">?</div>`);
   if(!$('avmodal').classList.contains('hidden')) renderAv();
 }
 function updateNav(){
@@ -2636,7 +2635,6 @@ function renderDash(pid){
     ${nudgeHTML(pid)}
     ${statusHTML(pid)}
     ${sickCardHTML(pid)}
-    <div id="planbox"></div>
     <section class="card road" aria-label="Getting ready for marriage progress">
       <div class="row" style="justify-content:space-between;align-items:flex-end">
         <h2>Getting ready for marriage</h2>

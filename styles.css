@@ -358,3 +358,17 @@
 .sgev small{display:block;font-size:11px;color:var(--muted)}
 .sgx{position:absolute;top:1px;right:1px;padding:2px 5px;font-size:11px}
 .sgnow{position:absolute;left:0;right:0;height:0;border-top:2px solid #e5484d;z-index:2;pointer-events:none}
+
+/* avatars: faces only, with the streak */
+.duo{display:flex;gap:14px;align-items:center;flex-wrap:nowrap;margin-bottom:14px}
+.dcard{flex:none;width:60px;height:60px;padding:0;border-radius:50%;justify-content:center;position:relative;min-width:0}
+.dcard svg{width:54px;height:54px}
+.dcard.empty{font-size:24px;color:var(--muted);display:flex;align-items:center;justify-content:center}
+.dface{position:relative;display:flex}
+.dstk{position:absolute;right:-10px;bottom:-6px;background:var(--card);border:1.5px solid var(--line);border-radius:99px;padding:0 6px;font-size:11px;font-weight:700;line-height:18px;color:var(--ink);white-space:nowrap}
+.duoq{flex:1;display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-left:8px}
+
+.duorow{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px}
+.duorow .duo{margin-bottom:0;flex:none}
+.duoq{flex:1;display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;min-width:0}
+body.in25 .duorow{display:none}
