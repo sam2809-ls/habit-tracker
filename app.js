@@ -238,7 +238,7 @@ function start(){
   const cutoff = lastDays(70)[0];
   unsubs.push(onSnapshot(base, s => { couple = s.data(); couple && couple.id===undefined && (couple.id=cid); checkAlerts(); snapRender(); if(!$('nickmodal').classList.contains('hidden')&&!isTyping()) renderNicks(); if(!$('notifmodal').classList.contains('hidden')) renderNotif(); }));
   unsubs.push(onSnapshot(collection(base,'habits'), s => { habits = s.docs.map(d=>({id:d.id,...d.data()})); snapRender(); }));
-  unsubs.push(onSnapshot(collection(base,'fun'), s => { fun = s.docs.map(d=>({id:d.id,...d.data()})); funLoaded=true; try{ planLive(); }catch(e){} checkAlerts(); snapRender(); }));
+  unsubs.push(onSnapshot(collection(base,'fun'), s => { fun = s.docs.map(d=>({id:d.id,...d.data()})); funLoaded=true; lastLive=Date.now(); try{ planLive(); }catch(e){} checkAlerts(); snapRender(); }));
   unsubs.push(onSnapshot(collection(base,'goals'), s => { goals = s.docs.map(d=>({id:d.id,...d.data()})); snapRender(); }));
   unsubs.push(onSnapshot(query(collection(base,'logs'), where('date','>=',cutoff)), s => {
     logs = new Map(s.docs.map(d=>[d.id, d.data()])); snapRender();
@@ -776,8 +776,11 @@ function showAlert(it){
 }
 
 /* check for new items every 3 minutes, as a backup when the live listener stalls */
+let lastLive=0;
 async function pollNow(){
   if(!couple||!me||!profile||!profile.coupleId) return;
+  if(navigator.onLine===false) return;
+  if(Date.now()-lastLive<170000) return; /* live listener delivered recently, so no extra read is needed */
   try{
     const s=await getDocs(collection(cref(),'fun'));
     fun=s.docs.map(d=>({id:d.id,...d.data()}));
