@@ -13,14 +13,14 @@ const firebaseConfig = {
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut }
   from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { getFirestore, doc, getDoc, setDoc, updateDoc, deleteDoc, addDoc, collection, query, where,
+import { getFirestore, initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, getDoc, setDoc, updateDoc, deleteDoc, addDoc, collection, query, where,
   onSnapshot, arrayUnion, serverTimestamp, getDocs } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { initP25, renderP25, p25Progress, p25Week, p25Summary, p25View, p25Look } from "./p25.js?v=13";
 import { initStudy, renderStudy, stopStudyAmb, renderBubble, openStudy, studyMode } from "./study.js?v=31";
 
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
-const db = getFirestore(app);
+let db; try{ db = initializeFirestore(app,{ localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }), experimentalAutoDetectLongPolling: true }); }catch(e){ db = getFirestore(app); }
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -1326,13 +1326,18 @@ const topicRow=([g,t,i])=>`<div class="ptask${t.done?' done':''}"><button class=
 const xOn=ds=>{ const K=myDocs('class').filter(f=>f.date===ds).sort((a,b)=>(a.time||'').localeCompare(b.time||'')), T=[];
   myDocs('acad').forEach(g=>(g.topics||[]).forEach((t,i)=>{ if(t.d===ds) T.push([g,t,i]); }));
   return {n:K.length+T.length, dn:K.filter(f=>f.done).length+T.filter(x=>x[1].done).length, html:K.map(f=>classRow(f)).join('')+T.map(topicRow).join('')}; };
-async function addClass(){ const {s,j,d,m,l,r}=PK; if(!d||!m||!(s.trim()||j.trim())){ toast('Add a date, a time and who / what'); return; }
-  for(let i=0;i<+r;i++) await addDoc(collection(cref(),'fun'),{kind:'class',by:me.uid,student:s.trim().slice(0,60),title:j.trim().slice(0,60),date:pdate(d,7*i),time:m,mins:+l||60,done:false,at:Date.now()+i});
-  PK.s=PK.j=PK.d=PK.m=''; PK.r='1'; }
+async function addClass(){ const {s:st,j,d,m,l,r}=PK; if(!d||!m||!(st.trim()||j.trim())){ toast('Add a date, a time and who / what'); return; }
+  const n=Math.max(1,Math.min(26,+r||1)), rows=[];
+  for(let i=0;i<n;i++){ const date=pdate(d,7*i); if(myDocs('class').some(f=>f.date===date&&f.time===m&&(f.student||'')===st.trim().slice(0,60)&&(f.title||'')===j.trim().slice(0,60))) continue; rows.push({kind:'class',by:me.uid,student:st.trim().slice(0,60),title:j.trim().slice(0,60),date,time:m,mins:+l||60,done:false,at:Date.now()+i}); }
+  PK.s=PK.j=PK.d=PK.m=''; PK.r='1'; planSig=''; renderPlan();
+  if(!rows.length){ toast('That class is already added'); return; }
+  toast(rows.length>1?rows.length+' classes added ✓':'Class added ✓');
+  try{ await Promise.all(rows.map(x=>addDoc(collection(cref(),'fun'),x))); }catch(e){ console.error(e); toast('Couldn’t save the class. Check your connection and add it again.'); } }
 async function addStudyGoal(){ const subj=PK.as.trim(), tp=PK.at.split('\n').map(x=>x.trim()).filter(Boolean).slice(0,30); if(!subj||!tp.length){ toast('Add a subject and at least one topic'); return; }
   const W=planWeek(), t0=todayStr(); let days=W.slice(0,6).filter(d=>d>=t0); if(!days.length) days=W.slice(0,6);
   const topics=tp.map((t,i)=>({t:t.slice(0,100),d:days[Math.floor(i*days.length/tp.length)],done:false}));
-  await addDoc(collection(cref(),'fun'),{kind:'acad',by:me.uid,subject:subj.slice(0,60),goal:PK.ag.trim().slice(0,120),wk:W[0],topics,at:Date.now()}); PK.as=PK.ag=PK.at=''; }
+  const goal=PK.ag.trim().slice(0,120); PK.as=PK.ag=PK.at=''; planSig=''; renderPlan(); toast('Weekly goal added ✓');
+  try{ await addDoc(collection(cref(),'fun'),{kind:'acad',by:me.uid,subject:subj.slice(0,60),goal,wk:W[0],topics,at:Date.now()}); }catch(e){ console.error(e); toast('Couldn’t save the goal. Check your connection and try again.'); } }
 function classHTML(){ const t0=todayStr(), K=myDocs('class').filter(f=>f.date>=pdate(t0,-7)).sort((a,b)=>(a.date+a.time)<(b.date+b.time)?-1:1), by={};
   K.forEach(f=>(by[f.date]=by[f.date]||[]).push(f));
   return `<section class="card" style="margin-bottom:14px"><h2>🧑‍🏫 Schedule a class</h2><div style="display:grid;gap:6px;margin-top:6px">${kin('s','Student or batch name','maxlength="60"')}${kin('j','Subject / topic (optional)','maxlength="60"')}<input id="k-d" type="date" data-pin="1" data-kin="d" value="${esc(PK.d)}" aria-label="Class date"><div class="row" style="gap:6px;flex-wrap:nowrap"><input id="k-m" type="time" data-pin="1" data-kin="m" value="${esc(PK.m)}" aria-label="Start time" style="flex:1;min-width:0"><select data-kin="l" aria-label="Length" style="flex:1">${[30,45,60,90,120].map(n=>`<option value="${n}"${+PK.l===n?' selected':''}>${n} min</option>`).join('')}</select></div><select data-kin="r" aria-label="Repeat">${[[1,'Just once'],[4,'Every week · 4 weeks'],[8,'Every week · 8 weeks'],[12,'Every week · 12 weeks']].map(([n,l])=>`<option value="${n}"${+PK.r===n?' selected':''}>${l}</option>`).join('')}</select><button class="btn small" data-kadd>Add class</button></div></section>`+
@@ -1428,7 +1433,8 @@ function carryLate(){ const t=todayStr(), T=lateTasks(), C=lateChores();
   T.forEach(f=>updateDoc(pRef(f.id),{date:t,from:f.from||f.date}).catch(()=>{}));
   C.forEach(({f,d})=>{ const S=new Set((f.sched||[]).filter(x=>!d.includes(x))); S.add(t); updateDoc(pRef(f.id),{sched:[...S].sort()}).catch(()=>{}); });
   return T.length+C.length; }
-function planCarry(){ const t=todayStr(); if(!funLoaded||!me) return; carryDay=t; if(schPref(me.uid).carry===false) return; const n=carryLate(); if(n) toast('↪ '+n+' unfinished task'+(n>1?'s':'')+' moved to today'); }
+let carryKey='', carryAt=0;
+function planCarry(){ const t=todayStr(); if(!funLoaded||!me) return; carryDay=t; if(schPref(me.uid).carry===false) return; const key=lateTasks().map(f=>f.id+f.date).join()+'|'+lateChores().map(x=>x.f.id+x.d.join()).join(); if(!key.replace('|','')) return; if(key===carryKey&&Date.now()-carryAt<60000) return; carryKey=key; carryAt=Date.now(); const n=carryLate(); if(n) toast('↪ '+n+' unfinished task'+(n>1?'s':'')+' moved to today'); }
 const carryNote=()=>{ const on=schPref(me.uid).carry!==false, n=lateCount();
   return `<section class="card" style="margin-bottom:14px"><div class="row" style="justify-content:space-between;align-items:center;gap:8px;flex-wrap:nowrap"><span class="ptxt"><b>↪ Unfinished tasks</b><br><small class="muted">${on?'Anything you don’t tick (tasks, home, self-care, self-improvement) moves to today by itself.':'Auto-move is off. You move them yourself.'}</small></span><button class="chip" data-xcarry aria-pressed="${on}" style="${on?'background:var(--me);color:#fff;border-color:var(--me)':''}">${on?'On':'Off'}</button></div>${n?`<button class="btn ghost small" data-pcarry style="margin-top:8px">↪ Move ${n} unfinished to today now</button>`:''}</section>`; };
 /* items on one day for user u. Mine shows everything (private ones marked); theirs shows only what they chose to share. */
@@ -1439,15 +1445,37 @@ function schedItems(u,ds,all){ const L=[], wd=wdi(ds), pr=schPref(u);
   return L.sort((a,b)=>(a.t||'').localeCompare(b.t||'')); }
 const schTime=x=>x.t?hm(x.t)+(x.e?' – '+hm(x.e):''):'All day';
 const schLine=(x,edit)=>`<div class="ptask"><span class="ptxt">${x.ic} <b>${esc(x.n)}</b><br><small class="muted">${schTime(x)}${x.rep?' · every week':''}</small></span>${edit&&x.own?`<button class="pdel" data-xdel="${x.id}" aria-label="Delete">✕</button>`:''}</div>`;
+const monOf=ds=>{ const d=new Date(ds+'T12:00'); d.setDate(d.getDate()-((d.getDay()+6)%7)); return d; };
+function schShow(ds){ schDay=ds; schWk=Math.round((monOf(ds)-monOf(todayStr()))/(7*86400000)); }
 async function addSched(){ const t=PK.xt.trim(); if(!t){ toast('Give it a name'); return; } if(!PK.xw&&!PK.xd){ toast('Pick the weekdays it repeats on, or a date'); return; }
-  await addDoc(collection(cref(),'fun'),{kind:'sch',by:me.uid,title:t.slice(0,60),icon:PK.xi||'📌',days:PK.xd?[]:[...PK.xw].map(Number).sort(),date:PK.xd||'',start:PK.xs||'',end:PK.xe||'',share:true,at:Date.now()}); PK.xt=PK.xs=PK.xe=PK.xd=PK.xw=''; }
+  const x={kind:'sch',by:me.uid,title:t.slice(0,60),icon:PK.xi||'📌',days:PK.xd?[]:[...PK.xw].map(Number).sort(),date:PK.xd||'',start:PK.xs||'',end:PK.xe||'',share:true,at:Date.now()};
+  if(fun.some(f=>f.kind==='sch'&&f.by===me.uid&&f.title===x.title&&f.date===x.date&&f.start===x.start&&JSON.stringify(f.days||[])===JSON.stringify(x.days))){ toast('That is already in your schedule'); return; }
+  /* jump to the first day it happens, so you can see it straight away */
+  if(x.date) schShow(x.date); else { const t0=todayStr(); for(let k=0;k<14;k++){ const ds=pdate(t0,k); if(x.days.includes(wdi(ds))){ schShow(ds); break; } } }
+  PK.xt=PK.xs=PK.xe=PK.xd=PK.xw=''; planSig=''; renderPlan(); toast('Added to your schedule ✓');
+  try{ await addDoc(collection(cref(),'fun'),x); }catch(e){ console.error(e); toast('Couldn’t save that. Check your connection and try again.'); } }
 function schWeek(){ const n=new Date(); n.setDate(n.getDate()-((n.getDay()+6)%7)+schWk*7); return [0,1,2,3,4,5,6].map(i=>pdate(fmt(n),i)); }
+const toMin=t=>{ if(!t) return null; const [h,m]=t.split(':').map(Number); return h*60+(m||0); };
+const SGH=52;
+function sgCol(items,edit,cls,s0){
+  const ev=items.filter(x=>x.t).map(x=>{ const a=toMin(x.t); let b=x.e?toMin(x.e):a+60; if(b<=a) b=a+30; return {x,a,b}; }).sort((p,q)=>p.a-q.a||p.b-q.b);
+  const cl=[]; ev.forEach(e=>{ const c=cl[cl.length-1]; if(c&&e.a<c.end){ c.list.push(e); c.end=Math.max(c.end,e.b); } else cl.push({list:[e],end:e.b}); });
+  let out=''; cl.forEach(c=>{ const lanes=[]; c.list.forEach(e=>{ let k=lanes.findIndex(le=>le<=e.a); if(k<0){ k=lanes.length; lanes.push(0); } lanes[k]=e.b; e.k=k; }); c.list.forEach(e=>{ const top=(e.a-s0)*SGH/60, h=Math.max(26,(e.b-e.a)*SGH/60-2), w=100/lanes.length;
+    out+=`<div class="sgev ${cls}" style="top:${top}px;height:${h}px;left:calc(${e.k*w}% + 1px);width:calc(${w}% - 2px)"><b>${e.x.ic} ${esc(e.x.n)}</b><small>${hm(e.x.t)}${e.x.e?' – '+hm(e.x.e):''}</small>${edit&&e.x.own?`<button class="pdel sgx" data-xdel="${e.x.id}" aria-label="Delete">✕</button>`:''}</div>`; }); });
+  return out; }
+function schGrid(cols,ds,t0){
+  let s0=6*60, e0=22*60;
+  cols.forEach(c=>c.items.filter(x=>x.t).forEach(x=>{ const a=toMin(x.t); let b=x.e?toMin(x.e):a+60; if(b<=a) b=a+30; s0=Math.min(s0,Math.floor(a/60)*60); e0=Math.max(e0,Math.ceil(b/60)*60); }));
+  s0=Math.max(0,s0); e0=Math.min(1440,e0); const hrs=[]; for(let m=s0;m<e0;m+=60) hrs.push(m);
+  const H=(e0-s0)*SGH/60, n=new Date(), nowM=n.getHours()*60+n.getMinutes(), showNow=ds===t0&&nowM>=s0&&nowM<=e0;
+  const ad=cols.map(c=>c.items.filter(x=>!x.t));
+  const allDay=ad.some(a=>a.length)?`<div class="sgad"><span class="sgl">All day</span>${cols.map((c,i)=>`<div class="sgc">${ad[i].map(x=>`<span class="sgchip ${c.cls}">${x.ic} ${esc(x.n)}${c.edit&&x.own?` <button class="pdel sgx" data-xdel="${x.id}" aria-label="Delete">✕</button>`:''}</span>`).join('')}</div>`).join('')}</div>`:'';
+  const head=cols.length>1?`<div class="sghd"><span class="sgl"></span>${cols.map(c=>`<div class="sgc"><b>${c.label}</b></div>`).join('')}</div>`:'';
+  return `<div class="sg">${head}${allDay}<div class="sgbody" style="height:${H}px"><div class="sgt">${hrs.map(m=>`<span style="top:${(m-s0)*SGH/60}px">${hm(String(Math.floor(m/60)).padStart(2,'0')+':00')}</span>`).join('')}</div><div class="sgcols" style="background-size:100% ${SGH}px">${cols.map(c=>`<div class="sgc" style="position:relative">${sgCol(c.items,c.edit,c.cls,s0)}</div>`).join('')}${showNow?`<div class="sgnow" style="top:${(nowM-s0)*SGH/60}px"></div>`:''}</div></div></div>`; }
 function schedHTML(){ const t0=todayStr(), W=schWeek(), ds=W.includes(schDay)?schDay:(W.includes(t0)?t0:W[0]), pid=couple&&me?partnerId():null, mineL=schedItems(me.uid,ds,true), thL=pid?schedItems(pid,ds,false):[], pn=pid?esc(nickOf(pid)):'', sel2='background:var(--me);color:#fff;border-color:var(--me)';
-  const sm=l=>l.length?l.slice(0,3).map(x=>`${x.ic} ${esc(x.n)}${x.t?' '+hm(x.t):''}`).join(' · ')+(l.length>3?` +${l.length-3}`:''):'<span class="muted">free</span>';
-  return `<section class="card" style="margin-bottom:14px"><div class="row" style="justify-content:space-between;align-items:center"><button class="btn ghost small" data-xwk="-1" aria-label="Previous week">‹</button><div style="text-align:center"><b>${pShort(W[0])} – ${pShort(W[6])}</b><div class="muted" style="font-size:13px">${schWk===0?'This week':'Another week'}</div></div><button class="btn ghost small" data-xwk="1" aria-label="Next week">›</button></div>${schWk?`<button class="btn ghost small" data-xwk="0" style="margin-top:8px">Back to this week</button>`:''}<div class="dchips sm" style="margin-top:8px">${W.map((d,i)=>`<button class="dchip${d===ds?' on':''}" data-xday="${d}" aria-label="${pDay(d)}">${DN[i]}</button>`).join('')}</div></section>`+
-  `<section class="card" style="margin-bottom:14px"><h2>🗓️ Me · ${pDay(ds)}${ds===t0?' · today':''}</h2>${mineL.map(x=>schLine(x,true)).join('')||'<p class="muted" style="margin:4px 0">Nothing planned. Add something below.</p>'}</section>`+
-  (pid?`<section class="card" style="margin-bottom:14px"><h2>💗 ${pn} · ${pDay(ds)}</h2>${thL.map(x=>schLine(x,false)).join('')||'<p class="muted" style="margin:4px 0">Nothing shared for this day.</p>'}</section>`:'')+
-  `<section class="card" style="margin-bottom:14px"><h2>📅 Week at a glance</h2>${W.map((d,i)=>`<div style="padding:6px 0;border-bottom:1px solid var(--line)"><b>${DN[i]} ${pShort(d)}${d===t0?' · today':''}</b><div style="font-size:14px;margin-top:2px">Me: ${sm(schedItems(me.uid,d,true))}</div>${pid?`<div style="font-size:14px">${pn}: ${sm(schedItems(pid,d,false))}</div>`:''}</div>`).join('')}</section>`+
+  const cols=[{label:'Me',items:mineL,edit:true,cls:'me'}].concat(pid?[{label:'💗 '+pn,items:thL,edit:false,cls:'you'}]:[]);
+  return `<section class="card" style="margin-bottom:14px"><div class="row" style="justify-content:space-between;align-items:center"><button class="btn ghost small" data-xwk="-1" aria-label="Previous week">‹</button><div style="text-align:center"><b>${pShort(W[0])} – ${pShort(W[6])}</b><div class="muted" style="font-size:13px">${schWk===0?'This week':'Another week'}</div></div><button class="btn ghost small" data-xwk="1" aria-label="Next week">›</button></div><div class="row" style="gap:6px;margin-top:8px"><button class="btn ghost small" data-xgo="0">Today</button><button class="btn ghost small" data-xgo="1">Tomorrow</button></div><div class="dchips sm" style="margin-top:8px">${W.map((d,i)=>{ const c=schedItems(me.uid,d,true).length; return `<button class="dchip${d===ds?' on':''}" data-xday="${d}" aria-label="${pDay(d)}">${DN[i]}<small style="display:block;font-size:10px;line-height:1">${new Date(d+'T12:00').getDate()}${c?' · '+c:''}</small></button>`; }).join('')}</div></section>`+
+  `<section class="card" style="margin-bottom:14px"><h2>🗓️ ${pDay(ds)}${ds===t0?' · today':ds===pdate(t0,1)?' · tomorrow':''}</h2>${schGrid(cols,ds,t0)}${mineL.length||thL.length?'':'<p class="muted" style="margin:8px 0 0">Nothing planned. Add something below.</p>'}</section>`+
   `<section class="card" style="margin-bottom:14px"><h2>＋ Add to my schedule</h2><div style="display:grid;gap:6px;margin-top:6px">${kin('xt','What (e.g. Lab, Study block, Gym)','maxlength="60"')}<div class="chips">${XI.map(e=>`<button class="chip" data-xi="${e}" aria-pressed="${PK.xi===e}" style="${PK.xi===e?sel2:''}">${e}</button>`).join('')}</div><small class="muted">Repeats every week on:</small><div class="dchips sm">${DN.map((n,i)=>`<button class="dchip${PK.xw.includes(String(i))?' on':''}" data-xwd="${i}" aria-label="${n}">${n}</button>`).join('')}</div><small class="muted">…or just one date:</small><input id="k-xd" type="date" data-pin="1" data-kin="xd" value="${esc(PK.xd)}" aria-label="One-off date"><div class="row" style="gap:6px;flex-wrap:nowrap"><input id="k-xs" type="time" data-pin="1" data-kin="xs" value="${esc(PK.xs)}" aria-label="Start time" style="flex:1;min-width:0"><input id="k-xe" type="time" data-pin="1" data-kin="xe" value="${esc(PK.xe)}" aria-label="End time" style="flex:1;min-width:0"></div><button class="btn small" data-xadd>Add</button></div></section>`+
   `<section class="card" style="margin-bottom:14px"><h2>↪ Unfinished tasks</h2><p class="muted" style="margin:4px 0">Tasks, home, self-care and self-improvement items you didn’t tick move to today by themselves (up to 2 months back).</p><button class="chip" data-xcarry aria-pressed="${schPref(me.uid).carry!==false}" style="${schPref(me.uid).carry!==false?sel2:''}">${schPref(me.uid).carry!==false?'✓ Moving them automatically':'Off. I move them myself'}</button></section>`; }
 
@@ -1537,7 +1565,8 @@ async function forecloseBill(id){ const f=fun.find(x=>x.id===id); if(!f) return;
   await addDoc(collection(cref(),'fun'),{kind:'bpay',by:me.uid,bill:id,title:f.title,amt,n:left||1,mo:todayStr().slice(0,7),date:todayStr(),note:'Foreclosed',fc:true,at:Date.now()});
   await updateDoc(pRef(id),{closed:true,closedOn:todayStr(),closeAmt:amt,paid:(+f.dues||0)>0?f.dues:(+f.paid||0)}); bOpenB=''; toast('Closed. It no longer counts in your monthly bills'); }
 let bOpenB='';
-async function addExam(){ if(!PK.en.trim()||!PK.ed){ toast('Add the exam and its date'); return; } await addDoc(collection(cref(),'fun'),{kind:'exam',by:me.uid,title:PK.en.trim().slice(0,60),date:PK.ed,at:Date.now()}); PK.en=PK.ed=''; }
+async function addExam(){ if(!PK.en.trim()||!PK.ed){ toast('Add the exam and its date'); return; } const x={kind:'exam',by:me.uid,title:PK.en.trim().slice(0,60),date:PK.ed,at:Date.now()}; PK.en=PK.ed=''; planSig=''; renderPlan(); toast('Exam added ✓');
+  try{ await addDoc(collection(cref(),'fun'),x); }catch(e){ console.error(e); toast('Couldn’t save the exam. Check your connection and try again.'); } }
 const exams=()=>myDocs('exam').filter(f=>dueDiff(f.date)>=0).sort(byDate);
 function examLine(){ const X=exams().filter(f=>dueDiff(f.date)<=60).slice(0,2); return X.length?`<small class="muted" style="display:block;margin-top:8px">${X.map(f=>`🎓 ${esc(f.title)} · ${dueDiff(f.date)===0?'today':dueDiff(f.date)+' day'+(dueDiff(f.date)>1?'s':'')+' to go'}`).join('<br>')}</small>`:''; }
 function examHTML(){ const X=exams();
@@ -1578,10 +1607,10 @@ function enHTML(){ const t0=todayStr(), ds=enDay(), isT=ds===t0, sl=sleepDoc(me.
   `<section class="card" style="margin-bottom:14px"><h2>Your day</h2>${svg}<small class="muted">Hours of the day along the bottom. T marks a tense moment, letters mark levers.</small></section>`+
   `<section class="card" style="margin-bottom:14px"><div class="row" style="gap:6px;flex-wrap:nowrap"><div style="flex:1;min-width:0"><small class="muted">Sleep (from your Sleep tab)</small><div>${sl?`${t12(sl.bed)} → ${t12(sl.wake)} · ${sl.hours}h`:'<span class="muted">Not logged yet</span>'}</div></div><label style="flex:1;min-width:0"><small class="muted">Cycle day (optional)</small><input type="number" inputmode="numeric" data-eday="cd" value="${esc(String(D.cd===undefined?'':D.cd))}" aria-label="Cycle day" style="width:100%"></label></div><textarea data-eday="note" rows="2" placeholder="Notes for the day" aria-label="Notes" style="width:100%;margin-top:8px">${esc(D.note||'')}</textarea>${E.map(f=>`<div class="ptask"><span class="ptxt"><b>${tm(f.ts)}</b> ${f.v?`${f.v} · ${ENL[f.v]}${f.t?' · tense':''}`:''}${(f.lv||[]).map(c=>' '+esc(LVN[c]||c)).join('')}</span><button class="pdel" data-fdel="${f.id}" aria-label="Delete">✕</button></div>`).join('')}</section>`+enPatterns(); }
 async function addDeadline(){ const t=PD.dt.trim(); if(!t||!PD.dd){ toast('Add a title and a date'); return; }
-  const d={kind:'deadline',by:me.uid,title:t.slice(0,120),course:PD.dc.trim().slice(0,60),date:PD.dd,done:false,doneOn:null,at:Date.now()}; PD.dt=PD.dc=PD.dd=''; calSel='';
-  await addDoc(collection(cref(),'fun'),d); }
+  const d={kind:'deadline',by:me.uid,title:t.slice(0,120),course:PD.dc.trim().slice(0,60),date:PD.dd,done:false,doneOn:null,at:Date.now()}; PD.dt=PD.dc=PD.dd=''; calSel=''; planSig=''; renderPlan(); toast('Deadline added ✓');
+  try{ await addDoc(collection(cref(),'fun'),d); }catch(e){ console.error(e); toast('Couldn’t save the deadline. Check your connection and try again.'); } }
 async function addChore(area,title){ title=(title||'').trim(); if(!title) return;
-  const r=await addDoc(collection(cref(),'fun'),{kind:'chore',by:me.uid,area,title:title.slice(0,80),sched:[],ld:[],at:Date.now()}); chOpen=r.id; }
+  try{ const r=await addDoc(collection(cref(),'fun'),{kind:'chore',by:me.uid,area,title:title.slice(0,80),sched:[],ld:[],at:Date.now()}); chOpen=r.id; }catch(e){ console.error(e); toast('Couldn’t save that. Check your connection and try again.'); } planSig=''; renderPlan(); }
 const pTaskRow=f=>`<div class="ptask${f.done?' done':''}"><button class="pchk" data-ptog="${f.id}" aria-label="${f.done?'Mark as not done':'Mark as done'}">${f.done?'☑':'☐'}</button><span class="ptxt">${esc(f.text)}${f.from&&f.date&&f.from!==f.date?` <small class="muted">↪ from ${pShort(f.from)}</small>`:''}</span>${f.date?'':`<button class="pmv" data-ptoday="${f.id}" aria-label="Move to today" title="Move to today">📅</button>`}<button class="pdel" data-pdel="${f.id}" aria-label="Delete">✕</button></div>`;
 const pAddRow=(sc,date,ph)=>`<div class="row" style="gap:6px;margin-top:8px"><input id="pin${sc}-${date||'errand'}" data-pin="1" maxlength="200" placeholder="${ph}" aria-label="${ph}" style="flex:1;min-width:0"><button class="btn small" data-padd="${date}">Add</button></div>`;
 function planBind(root){
@@ -1605,7 +1634,7 @@ function planBind(root){
   root.querySelectorAll('[data-cun]').forEach(b=>{ const [id,ds]=b.dataset.cun.split('|'); b.onclick=()=>schedChore(id,ds,false); });
   root.querySelectorAll('[data-cpick]').forEach(sel=>sel.onchange=()=>{ if(sel.value) schedChore(sel.value,sel.dataset.cpick,true); });
   root.querySelectorAll('[data-dadd]').forEach(b=>b.onclick=addDeadline);
-  root.querySelectorAll('[data-cadd]').forEach(b=>b.onclick=()=>{ if(!PD.ct.trim()){ toast('Add a name first'); return; } const t=PD.ct; PD.ct=''; addChore(b.dataset.cadd,t); });
+  root.querySelectorAll('[data-cadd]').forEach(b=>b.onclick=()=>{ if(!PD.ct.trim()){ toast('Add a name first'); return; } const t=PD.ct; PD.ct=''; planSig=''; renderPlan(); addChore(b.dataset.cadd,t); });
   root.querySelectorAll('[data-draft]').forEach(i=>{ i.oninput=()=>{ PD[i.dataset.draft]=i.value; }; i.onkeydown=e=>{ if(e.key==='Enter'){ e.preventDefault(); const b=root.querySelector(i.dataset.draft[0]==='d'?'[data-dadd]':'[data-cadd]'); if(b) b.click(); } }; });
   root.querySelectorAll('[data-kin]').forEach(i=>i.oninput=i.onchange=()=>{ PK[i.dataset.kin]=i.value; });
   root.querySelectorAll('[data-kadd]').forEach(b=>b.onclick=addClass);
@@ -1670,6 +1699,7 @@ function planBind(root){
   root.querySelectorAll('[data-xdel]').forEach(b=>b.onclick=()=>{ const f=fun.find(x=>x.id===b.dataset.xdel); if(f&&confirm('Delete “'+f.title+'”'+(f.date?'':' (it repeats every week)')+'?')) deleteDoc(pRef(f.id)); });
   root.querySelectorAll('[data-xshare]').forEach(b=>b.onclick=()=>{ const f=fun.find(x=>x.id===b.dataset.xshare); if(f) updateDoc(pRef(f.id),{share:f.share===false}); });
   root.querySelectorAll('[data-xday]').forEach(b=>b.onclick=()=>{ schDay=b.dataset.xday; renderPlan(); });
+  root.querySelectorAll('[data-xgo]').forEach(b=>b.onclick=()=>{ schShow(pdate(todayStr(),+b.dataset.xgo)); renderPlan(); });
   root.querySelectorAll('[data-xwk]').forEach(b=>b.onclick=()=>{ schWk=b.dataset.xwk==='0'?0:schWk+(+b.dataset.xwk); schDay=''; renderPlan(); });
   root.querySelectorAll('[data-xpref]').forEach(b=>b.onclick=()=>setSchPref({cls:!schPref(me.uid).cls}));
   root.querySelectorAll('[data-xcarry]').forEach(b=>b.onclick=()=>{ const on=schPref(me.uid).carry!==false; setSchPref({carry:!on}); if(on) toast('Auto-move is off'); else { carryDay=''; planCarry(); } });
@@ -1686,6 +1716,8 @@ function planBind(root){
   root.querySelectorAll('[data-eopen]').forEach(b=>b.onclick=()=>{ enOpen=!enOpen; renderPlan(); });
   root.querySelectorAll('[data-pback]').forEach(b=>b.onclick=()=>closePlan());
 }
+function tomorrowHTML(){ const tm=pdate(todayStr(),1), L=myTasks().filter(f=>f.date===tm), X=choresOn(null,tm), K=xOn(tm), S=schedItems(me.uid,tm,true).filter(x=>x.id), n=L.length+X.length+K.n+S.length;
+  return `<section class="card" style="margin-bottom:14px" aria-label="Tomorrow"><div class="row" style="justify-content:space-between;align-items:center"><h2>🌅 Tomorrow</h2><span class="muted">${pDay(tm)}${n?' · '+n:''}</span></div>${S.length?S.map(x=>schLine(x,false)).join(''):''}${L.map(pTaskRow).join('')}${X.map(f=>chRow(f,tm)).join('')}${K.html}${n?'':'<p class="muted" style="margin:6px 0 0">Nothing planned yet.</p>'}${pAddRow('t',tm,'Add something for tomorrow…')}</section>`; }
 function planTodayHTML(sc){
   const t=todayStr(), L=myTasks().filter(f=>f.date===t), X=choresOn(null,t), K=xOn(t), n=L.length+X.length+K.n, dn=L.filter(f=>f.done).length+X.filter(f=>choreDone(f,t)).length+K.dn;
   return `<section class="card" style="margin-bottom:14px" aria-label="Today's tasks"><div class="row" style="justify-content:space-between;align-items:center"><h2>📝 Today</h2><span class="muted">${n?`${dn}/${n} done`:'Nothing planned yet'}</span></div>${L.map(pTaskRow).join('')}${X.map(f=>chRow(f,t)).join('')}${K.html}${examLine()}${enQuick()}${pAddRow(sc,t,'Add something for today…')}</section>`;
@@ -1774,7 +1806,7 @@ function renderPlan(){
   const el=$('planbody'); if(!el||!me) return;
   const pt=PT[planTab], head=pt?`<button class="btn ghost small" data-ptab="" aria-label="Back to planner">‹</button><b style="flex:1;font-size:17px">${pt[0]} ${pt[1]}</b>`:`<b style="flex:1;font-size:19px">✨ Planner</b>`;
   const html=`<section class="card" style="margin-bottom:14px;position:sticky;top:0;z-index:2"><div class="row" style="gap:8px;flex-wrap:nowrap;align-items:center">${head}<button class="btn ghost small" data-pback aria-label="Close planner">✕</button></div></section>`+
-    (!pt?planTodayHTML('m')+errandsHTML()+carryNote()+planGrid():planTab==='college'?acadHTML()+collegeHTML():planTab==='class'?classHTML():planTab==='sched'?schedHTML():planTab==='fin'?finPage():['home','care','grow'].includes(planTab)?choreHTML(planTab):energyBox()+dailyHTML()+planWeekHTML());
+    (!pt?planTodayHTML('m')+tomorrowHTML()+errandsHTML()+carryNote()+planGrid():planTab==='college'?acadHTML()+collegeHTML():planTab==='class'?classHTML():planTab==='sched'?schedHTML():planTab==='fin'?finPage():['home','care','grow'].includes(planTab)?choreHTML(planTab):energyBox()+dailyHTML()+planWeekHTML());
   setPlanHTML(el,html);
 }
 /* finished tasks are deleted 7 days after you ticked them (checked once per day, mine only) */
@@ -1784,7 +1816,7 @@ function planClean(){
   [...myTasks(),...myDocs('deadline')].filter(f=>f.done&&(f.doneOn||f.date||t)<=cut).forEach(f=>deleteDoc(pRef(f.id)).catch(()=>{}));
 }
 /* Redraw only when the markup actually changed, and never lose half-typed text in the add boxes. */
-function draftsOf(el){ const v={}; if(el) el.querySelectorAll('input[data-pin]').forEach(i=>{ if(i.id&&i.value) v[i.id]=i.value; }); return v; }
+function draftsOf(el){ const v={}; if(el) el.querySelectorAll('input[data-pin]:not([data-kin]):not([data-draft])').forEach(i=>{ if(i.id&&i.value) v[i.id]=i.value; }); return v; }
 function restoreDrafts(el,v){ if(!el) return; Object.keys(v).forEach(id=>{ const n=el.querySelector('#'+CSS.escape(id)); if(n&&!n.value) n.value=v[id]; }); }
 function setPlanHTML(el,html){ if(el.__h===html) return; const dr=draftsOf(el); el.innerHTML=html; el.__h=html; restoreDrafts(el,dr); planBind(el); }
 function planLive(){
@@ -1792,7 +1824,7 @@ function planLive(){
   { const a=document.activeElement; if(isTyping()&&!(a.dataset&&a.dataset.pin)){ planSig=''; pendingRender=true; return; } }
   planClean(); planCarry(); bkNudge();
   const sig=JSON.stringify(fun.filter(f=>f.by===me.uid&&(f.kind==='task'||f.kind==='deadline'||f.kind==='chore'||f.kind==='class'||f.kind==='acad'||f.kind==='buy'||f.kind==='mon'||f.kind==='fset')).map(f=>[f.id,f.text||f.title,f.date,f.done,f.sched,f.ld,f.course,f.time,f.topics,f.student,f.amt,f.type,f.save,f.invest,f.mo,f.cat,f.cov,f.who]))+JSON.stringify(fun.filter(f=>f.by===me.uid&&['bud','spd','goal','quest','bill','bpay','exam','en','enday','alloc','gift'].includes(f.kind)))+JSON.stringify(fun.filter(f=>f.kind==='sch'||f.kind==='schp'||(f.by!==me.uid&&(f.kind==='class'||f.kind==='exam'))))+JSON.stringify([(partnerEn()||{}).ts||0,fun.filter(f=>f.kind==='status'||f.kind==='quick').map(f=>[f.id,f.emoji,f.text,f.at])])+tab+planWk+planTab+calOff+Object.values(calOpen).join()+calSel; if(sig===planSig) return; planSig=sig;
-  const ae=document.activeElement, fid=ae&&ae.dataset&&ae.dataset.pin?ae.id:'', fv=fid?ae.value:'', ss=fid?ae.selectionStart:0;
+  const ae=document.activeElement, fid=ae&&ae.dataset&&ae.dataset.pin?ae.id:'', st=fid?(ae.dataset.kin?PK[ae.dataset.kin]:ae.dataset.draft?PD[ae.dataset.draft]:undefined):undefined, fv=fid?(st!==undefined?String(st):ae.value):'', ss=fid?ae.selectionStart:0;
   renderPlanBox(); renderPlanChip(); if(!$('planmodal').classList.contains('hidden')) renderPlan();
   if(fid){ const n=$(fid); if(n){ n.value=fv; n.focus(); try{ n.setSelectionRange(ss,ss); }catch(e){} } }
 }
