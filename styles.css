@@ -372,3 +372,5 @@
 .duorow .duo{margin-bottom:0;flex:none}
 .duoq{flex:1;display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;min-width:0}
 body.in25 .duorow{display:none}
+
+body.in25 #diarybtn{display:none}

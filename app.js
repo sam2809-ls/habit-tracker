@@ -1802,9 +1802,9 @@ function energyBox(){ const L=enEntries(todayStr()).filter(f=>f.v).pop(), PE=par
   return `<button class="calbox" data-eopen aria-expanded="${enOpen}"><span style="float:right">${enOpen?'▾':'▸'}</span>⚡ <b>Energy</b><div class="muted" style="font-size:13px;margin-top:2px">${L?`You: ${L.v} (${ENL[L.v]}) at ${tm(L.ts)}`:'Log how you feel, levers and your day graph'}</div>${pline}</button>${enOpen?enHTML():''}`; }
 function renderPlan(){
   const el=$('planbody'); if(!el||!me) return;
-  const pt=PT[planTab], head=pt?`<button class="btn ghost small" data-ptab="" aria-label="Back to planner">‹</button><b style="flex:1;font-size:17px">${pt[0]} ${pt[1]}</b>`:`<b style="flex:1;font-size:19px">✨ Planner</b>`;
+  const dia=planTab==='diary', pt=dia?null:PT[planTab], head=dia?`<b style="flex:1;font-size:19px">📔 Diary</b>`:pt?`<button class="btn ghost small" data-ptab="diary" aria-label="Back to diary">‹</button><b style="flex:1;font-size:17px">${pt[0]} ${pt[1]}</b>`:`<b style="flex:1;font-size:19px">📝 Today</b>`;
   const html=`<section class="card" style="margin-bottom:14px;position:sticky;top:0;z-index:2"><div class="row" style="gap:8px;flex-wrap:nowrap;align-items:center">${head}<button class="btn ghost small" data-pback aria-label="Close planner">✕</button></div></section>`+
-    (!pt?planTodayHTML('m')+tomorrowHTML()+errandsHTML()+carryNote()+planGrid():planTab==='college'?acadHTML()+collegeHTML():planTab==='class'?classHTML():planTab==='sched'?schedHTML():planTab==='fin'?finPage():['home','care','grow'].includes(planTab)?choreHTML(planTab):energyBox()+dailyHTML()+planWeekHTML());
+    (dia?`<p class="muted" style="margin:0 2px 12px">Everything in one place ✨</p>`+planGrid():!pt?planTodayHTML('m')+tomorrowHTML()+errandsHTML()+carryNote():planTab==='college'?acadHTML()+collegeHTML():planTab==='class'?classHTML():planTab==='sched'?schedHTML():planTab==='fin'?finPage():['home','care','grow'].includes(planTab)?choreHTML(planTab):energyBox()+dailyHTML()+planWeekHTML());
   setPlanHTML(el,html);
 }
 /* finished tasks are deleted 7 days after you ticked them (checked once per day, mine only) */
@@ -2468,6 +2468,7 @@ const setQ=o=>{ qopen=o; if(!o) quranRead=null; applyQ(); if(o) setTimeout(()=>{
 const goTab=t=>{ if(t==='pray'){ openStudy('pray'); return; } if(t==='p25' && tab!=='p25') prevTab=tab; tab=t; qopen=false; setRail(false); window.scrollTo({top:0}); render(); };
 document.querySelectorAll('.tab').forEach(b => b.onclick = () => goTab(b.dataset.tab));
 const openPlanAt=(tabName,ds)=>{ planTab=tabName; if(ds) schShow(ds); else schDay=''; renderPlan(); $('planmodal').classList.remove('hidden'); document.body.style.overflow='hidden'; $('planmodal').scrollTop=0; };
+$('diarybtn').onclick=()=>openPlanAt('diary','');
 $('qsched').onclick=()=>openPlanAt('sched',todayStr());
 $('qweek').onclick=()=>openPlanAt('plan','');
 $('duo').onclick=e=>{ const c=e.target.closest('.dcard'); if(!c) return; if(c.dataset.setup){ goTab('p25'); return; } if(c.dataset.u){ avU=c.dataset.u; avWk=false; renderAv(); $('avmodal').classList.remove('hidden'); } };
