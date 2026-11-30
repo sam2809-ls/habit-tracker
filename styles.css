@@ -401,3 +401,6 @@ body.in25 #diarybtn{display:none}
 .hg td.today{outline:2px solid var(--gold);outline-offset:1px}
 .hg td[data-t]{cursor:pointer}
 .hg td.tot{border:0;width:auto;padding-left:6px;font-size:12px;color:var(--muted);white-space:nowrap}
+
+/* today side strip */
+#tedge{background:var(--gold);color:#1b1405;top:56%}

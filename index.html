@@ -103,6 +103,9 @@
 
     <button class="edge edge-r hidden" id="qedge" aria-label="Open Quran and duas"><span>📖</span><span class="vt">Quran &amp; duas</span></button>
     <div id="qbg" class="railbg hidden"></div>
+    <button class="edge edge-r hidden" id="tedge" aria-label="Open quick add"><span>⚡</span><span class="vt">Quick add</span></button>
+    <div id="tbg" class="railbg hidden"></div>
+    <aside id="v-today" class="qpanel" aria-label="Quick add"></aside>
     <aside id="v-quran" class="qpanel" aria-label="Quran and duas"></aside>
 
     <div id="v-p25" class="hidden"></div>
@@ -134,7 +137,7 @@
 </div>
 <div id="planmodal" class="planapp hidden" role="dialog" aria-modal="true" aria-label="Planner"><div class="planin"><div id="planbody"></div></div></div>
 <div id="moodmodal" class="modal hidden" role="dialog" aria-modal="true" aria-label="Feelings"><div class="card"><div id="moodbody"></div></div></div>
-<div id="qsmodal" class="modal hidden" role="dialog" aria-modal="true" aria-label="Add sleep"><div class="card"><h3>😴 Add sleep</h3><p class="muted" style="margin:4px 0 0">Each sleep is its own block. Add last night, then a nap later if you like.</p><div class="row" style="margin-top:12px"><label>Went to bed <input type="time" id="qsb" style="width:140px"></label><label>Woke up <input type="time" id="qsw" style="width:140px"></label></div><div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn ghost small" id="qsclose">Cancel</button><button class="btn small" id="qsadd">Add sleep</button></div></div></div>
+<div id="qsmodal" class="modal hidden" role="dialog" aria-modal="true" aria-label="Add sleep"><div class="card"><h3>😴 Add sleep</h3><p class="muted" style="margin:4px 0 0">Each sleep is its own block. Add last night, then a nap later if you like.</p><div class="row" style="margin-top:12px"><label>Went to bed <input type="time" id="qsb" style="width:140px"></label><label>Woke up <input type="time" id="qsw" style="width:140px"></label></div><div id="qssame" style="margin-top:10px"></div><div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn ghost small" id="qsclose">Cancel</button><button class="btn small" id="qsadd">Add sleep</button></div></div></div>
 <div id="qstmodal" class="modal hidden" role="dialog" aria-modal="true" aria-label="Set status"><div class="card"><div id="qstbody"></div><div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn ghost small" id="qstclose">Close</button></div></div></div>
 <div id="duamodal" class="modal hidden" role="dialog" aria-modal="true" aria-label="Dua"><div class="card"><div id="duabody"></div><div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn ghost small" id="duanext">Next dua</button><button class="btn small" id="duaclose">Close</button></div></div></div>
 <div id="avmodal" class="modal hidden" role="dialog" aria-modal="true" aria-label="Avatar"><div class="card"><div id="avbody" class="avm"></div><div class="row" id="avact" style="justify-content:flex-end;margin-top:14px"></div></div></div>

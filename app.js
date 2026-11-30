@@ -461,6 +461,13 @@ async function removeSleepBlock(i){
   blocks.splice(i,1); await writeSleep(blocks);
 }
 async function clearSleep(){ await deleteDoc(doc(cref(),'fun',`sleep_${todayStr()}_${me.uid}`)); }
+function prevSleep(){
+  const t=todayStr(); const d=[...fun].filter(f=>f.kind==='sleep'&&f.uid===me.uid&&f.date<t).sort((a,b)=>b.date.localeCompare(a.date))[0];
+  if(!d) return null; const bl=sleepBlocks(d), m=bl.reduce((a,b)=>b.hours>a.hours?b:a,bl[0]);
+  return {bed:m.bed,wake:m.wake,when:d.date===yesterdayStr()?'yesterday':'last time'};
+}
+const sameSleepLabel=p=>`Same as ${p.when} · ${t12s(p.bed)} → ${t12s(p.wake)}`;
+async function addSameSleep(){ const p=prevSleep(); if(p) await saveSleep(p.bed,p.wake); }
 const t12s=x=>new Date('2000-01-01T'+x).toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'});
 const bedMin=x=>{ const [h,m]=x.bed.split(':').map(Number); let t=h*60+m; if(t<12*60) t+=1440; return t; };
 function sleepAvg(uid,ds){ const v=ds.map(d=>sleepDoc(uid,d)).filter(Boolean); return v.length? v.reduce((a,x)=>a+x.hours,0)/v.length : null; }
@@ -524,6 +531,7 @@ function renderSleep(pid){
         <label>Woke up <input type="time" id="sw" value="${wake}" style="width:140px"></label>
         <button class="btn" id="ss">${mb.length?'Add another sleep':'Add sleep'}</button>${mine?'<button class="btn ghost" id="sc">Remove all</button>':''}
       </div>
+      ${(!mb.length&&prevSleep())?`<div class="row" style="margin-top:8px"><button class="btn ghost" id="ssame">${sameSleepLabel(prevSleep())}</button></div>`:''}
       ${mb.map((x,i)=>`<div class="find" style="border-left:4px solid var(--me);display:flex;align-items:center;justify-content:space-between;gap:8px"><span>😴 <b>${t12s(x.bed)}</b> → <b>${t12s(x.wake)}</b> · ${x.hours}h</span><button class="pdel" data-sdel="${i}" aria-label="Remove this sleep">✕</button></div>`).join('')}
       <div class="trow" style="margin-top:14px;grid-template-columns:1fr 90px 90px 44px"><span class="muted">Today</span>
         <span style="text-align:center;color:var(--me)"><b>${mine?mine.hours+'h':'–'}</b></span>
@@ -534,6 +542,7 @@ function renderSleep(pid){
     <div class="grid2" style="margin-top:14px">${sleepInsights(me.uid,'var(--me)')}${pid?sleepInsights(pid,'var(--you)'):''}</div>`;
   $('ss').onclick=()=>saveSleep($('sb').value,$('sw').value);
   if($('sc')) $('sc').onclick=clearSleep;
+  if($('ssame')) $('ssame').onclick=addSameSleep;
   $('v-sleep').querySelectorAll('[data-sdel]').forEach(b=>b.onclick=()=>removeSleepBlock(Number(b.dataset.sdel)));
 }
 
@@ -2617,7 +2626,7 @@ function updateNav(){
   document.querySelectorAll('.tab').forEach(b => (b.dataset.tab===tab||(b.dataset.tab==='pray'&&prayRoom())) ? b.setAttribute('aria-current','page') : b.removeAttribute('aria-current'));
   const ri=RAIL_INFO[tab]; railBtn.classList.toggle('on',!!ri); $('railico').textContent=ri?ri[0]:'›';
   document.body.classList.toggle('in25',tab==='p25');
-  $('duo').classList.toggle('hidden',tab!=='dash'); $('duapill').classList.toggle('hidden',tab!=='dash');
+  $('duo').classList.toggle('hidden',tab!=='dash'); $('duapill').classList.toggle('hidden',tab!=='dash'); applyT();
 }
 
 /* ---------- render ---------- */
@@ -2661,6 +2670,7 @@ function render(){
   if(tab==='problems') renderProblems(pid);
   if(tab==='meals') renderMeals(pid);
   if(tab==='sleep') renderSleep(pid);
+  if(topen&&tab==='dash'&&!isTyping()) renderToday();
   if(tab==='fun') renderFun(pid);
   if(tab==='jar') renderJar(pid);
   if(tab==='study') renderStudy(); else stopStudyAmb();
@@ -2712,14 +2722,53 @@ function quickHTML(){
   return `<div class="card" style="margin-bottom:14px"><h3>Quick add</h3>
     <div class="chips" style="margin-top:8px"><button class="chip qa" id="qwat" aria-label="Add a glass of water">💧 +1 glass · ${w}/${WATER_N}</button>
       <button class="chip qa" id="qslp" aria-label="Add sleep">😴 Add sleep${sl?` · ${sl.hours}h`:''}</button></div>
+    <div class="row" style="gap:6px;margin-top:10px;align-items:center;flex-wrap:wrap"><span class="muted">⚡ Energy</span>${[['😩','drained'],['😪','sluggish'],['🙂','okay'],['😃','alert'],['🤩','buzzing']].map(([e,l],i)=>`<button class="btn ghost small" data-qen="${i+1}" aria-label="Energy ${i+1}, ${l}" title="${i+1} · ${l}" style="font-size:20px;padding:4px 10px">${e}</button>`).join('')}</div>
+    ${(()=>{ const L=enEntries(d).filter(f=>f.v).pop(); return L?`<small class="muted">Last: ${L.v} (${ENL[L.v]}) at ${tm(L.ts)}</small>`:''; })()}
     <div class="chips">${MEALS.map(([id,l])=>chip('meal_',id,l,'🍽️')).join('')}${TEA.map(([id,l])=>chip('tea_',id,l,'🍵')).join('')}</div></div>`;
 }
 function bindQuick(){
   const el=$('v-dash'); if(!$('qwat')) return;
   $('qwat').onclick=()=>setWater(waterCount(me.uid,todayStr())+1);
-  $('qslp').onclick=()=>{ $('qsb').value=''; $('qsw').value=''; $('qsmodal').classList.remove('hidden'); };
+  el.querySelectorAll('[data-qen]').forEach(b=>b.onclick=async()=>{ await logEn(+b.dataset.qen,''); toast('Energy logged'); });
+  $('qslp').onclick=()=>{ $('qsb').value=''; $('qsw').value=''; const p=!sleepDoc(me.uid,todayStr())&&prevSleep(); $('qssame').innerHTML=p?`<button class="btn ghost small" id="qssbtn">${sameSleepLabel(p)}</button>`:''; if(p) $('qssbtn').onclick=async()=>{ await addSameSleep(); $('qsmodal').classList.add('hidden'); }; $('qsmodal').classList.remove('hidden'); };
   el.querySelectorAll('[data-ql]').forEach(b=>b.onclick=()=>{ const [pre,id]=b.dataset.ql.split('|'); toggleLog(pre,id); });
 }
+/* ---------- side strip: sleep still to log + colour of the day, off the dashboard ---------- */
+let topen=false;
+const applyT=()=>{ const on=tab==='dash'&&topen; $('v-today').classList.toggle('open',on); $('tbg').classList.toggle('hidden',!on); $('tedge').classList.toggle('hidden',tab!=='dash'||on); };
+const setT=o=>{ topen=o; if(o) renderToday(); applyT(); };
+function renderToday(){
+  if(!me||!couple) return;
+  const d=todayStr(), w=waterCount(me.uid,d), sl=sleepDoc(me.uid,d), bl=sleepBlocks(sl), prev=!bl.length&&prevSleep(), [cname,chex]=colourOfDay(), n=findsOf(me.uid,d).length;
+  const chip=(pre,id,label,ic)=>`<button class="chip qa ${has(pre,id,me.uid,d)?'on':''}" data-ql="${pre}|${id}" aria-pressed="${has(pre,id,me.uid,d)}">${ic} ${esc(label)}</button>`;
+  const L=enEntries(d).filter(f=>f.v).pop();
+  $('v-today').innerHTML=`<div class="qhead"><h2>Quick add</h2><button class="btn ghost small" id="tclose">Close ✕</button></div>
+    <div class="card"><h3>💧 Water</h3>
+      <div class="row" style="margin-top:8px"><button class="btn small" id="qwat">+1 glass</button><button class="btn ghost small" id="qwatm" aria-label="Remove a glass">− glass</button><span class="muted">${w}/${WATER_N} today</span></div></div>
+    <div class="card" style="margin-top:12px"><h3>🍽️ Meals and tea</h3>
+      <div class="chips" style="margin-top:8px">${MEALS.map(([id,l])=>chip('meal_',id,l,'🍽️')).join('')}${TEA.map(([id,l])=>chip('tea_',id,l,'🍵')).join('')}</div></div>
+    <div class="card" style="margin-top:12px"><h3>⚡ Energy</h3>
+      <div class="row" style="gap:6px;margin-top:8px">${[['😩','drained'],['😪','sluggish'],['🙂','okay'],['😃','alert'],['🤩','buzzing']].map(([e,l],i)=>`<button class="btn ghost small" data-qen="${i+1}" aria-label="Energy ${i+1}, ${l}" title="${i+1} · ${l}" style="font-size:20px;padding:4px 10px">${e}</button>`).join('')}</div>
+      ${L?`<small class="muted">Last: ${L.v} (${ENL[L.v]}) at ${tm(L.ts)}</small>`:''}</div>
+    <div class="card" style="margin-top:12px"><h3>😴 Sleep ${bl.length?'<span class="tag">logged</span>':''}</h3>
+      ${bl.length?`${bl.map(x=>`<div class="find" style="border-left:4px solid var(--me)">${t12s(x.bed)} → ${t12s(x.wake)} · ${x.hours}h</div>`).join('')}<p class="muted" style="margin:8px 0 0">Total today: <b>${sl.hours}h</b>. Add another below if you slept again.</p>`:'<p class="muted" style="margin:4px 0 0">Not logged yet today.</p>'}
+      ${prev?`<div style="margin-top:10px"><button class="btn small" id="tsame">${sameSleepLabel(prev)}</button></div>`:''}
+      <div class="row" style="margin-top:10px"><label>Bed <input type="time" id="tsb" style="width:130px"></label><label>Woke <input type="time" id="tsw" style="width:130px"></label><button class="btn small" id="tsadd">Add</button></div></div>
+    <div class="card" style="margin-top:12px"><div class="row" style="gap:14px"><span class="swatch" style="background:${chex}"></span><div><h3>Colour of the day: ${cname}</h3><p class="muted" style="margin:4px 0 0">You’ve found ${n} today.</p></div></div>
+      <div class="row" style="margin-top:12px"><input id="tcf" style="flex:1;min-width:150px" placeholder="e.g. a ${cname.toLowerCase()} door"><button class="btn small" id="tcadd">Add</button></div></div>`;
+  const P=$('v-today');
+  $('tclose').onclick=()=>setT(false);
+  $('qwat').onclick=()=>setWater(waterCount(me.uid,todayStr())+1);
+  $('qwatm').onclick=()=>setWater(waterCount(me.uid,todayStr())-1);
+  P.querySelectorAll('[data-ql]').forEach(b=>b.onclick=()=>{ const [pre,id]=b.dataset.ql.split('|'); toggleLog(pre,id); });
+  P.querySelectorAll('[data-qen]').forEach(b=>b.onclick=async()=>{ await logEn(+b.dataset.qen,''); toast('Energy logged'); });
+  if($('tsame')) $('tsame').onclick=async()=>{ await addSameSleep(); renderToday(); };
+  $('tsadd').onclick=async()=>{ await saveSleep($('tsb').value,$('tsw').value); renderToday(); };
+  $('tcadd').onclick=async()=>{ await addFind(cname,$('tcf').value); };
+  $('tcf').onkeydown=e=>{ if(e.key==='Enter') $('tcadd').click(); };
+}
+$('tedge').onclick=()=>setT(true);
+$('tbg').onclick=()=>setT(false);
 function renderDash(pid){
   const r = readiness();
   const marks = MILESTONES.map(([p,l]) => `<div class="mile ${r>=p?'hit':''}" style="left:${p===100?99.5:p}%"><span style="${p===100?'transform:translateX(-90%)':''}">${l}</span></div>`).join('');
@@ -2745,7 +2794,6 @@ function renderDash(pid){
 
   $('v-dash').innerHTML = `
     ${waiting}
-    ${quickHTML()}
     ${nudgeHTML(pid)}
     ${statusHTML(pid)}
     ${sickCardHTML(pid)}
@@ -2784,7 +2832,7 @@ function renderDash(pid){
       <div class="card"><h3>Weekly progress</h3><p class="muted" style="margin:4px 0 0;font-size:14px">Last 8 weeks · taller bars mean more habits done</p>
         <div class="weeks">${weeks}</div><div class="wl">${labels}</div></div>
     </div>`;
-  bindNudges(); bindStatus(); bindDua(); bindQuick();
+  bindNudges(); bindStatus(); bindDua();
 }
 
 function itemHTML(h, uid, readonly, color){
