@@ -417,13 +417,28 @@ function sleepHours(bed,wake){
   let b=bh*60+bm, w=wh*60+wm; if(w<=b) w+=1440;
   return Math.round((w-b)/6)/10;
 }
+const sleepBlocks=x=>x?(Array.isArray(x.blocks)&&x.blocks.length?x.blocks:[{bed:x.bed,wake:x.wake,hours:x.hours}]):[];
+async function writeSleep(blocks){
+  const d=todayStr(), id=`sleep_${d}_${me.uid}`;
+  if(!blocks.length){ await deleteDoc(doc(cref(),'fun',id)); return; }
+  const main=blocks.reduce((m,x)=>x.hours>m.hours?x:m,blocks[0]); // longest block = the main night, used for bedtime steadiness
+  const hours=Math.round(blocks.reduce((a,x)=>a+x.hours,0)*10)/10;
+  await setDoc(doc(cref(),'fun',id),{kind:'sleep',date:d,uid:me.uid,bed:main.bed,wake:main.wake,hours,blocks});
+}
 async function saveSleep(bed,wake){
   if(!bed||!wake){ toast('Pick both times first'); return; }
-  const d=todayStr();
-  await setDoc(doc(cref(),'fun',`sleep_${d}_${me.uid}`),{kind:'sleep',date:d,uid:me.uid,bed,wake,hours:sleepHours(bed,wake)});
-  toast('Saved');
+  const blocks=sleepBlocks(sleepDoc(me.uid,todayStr())).map(x=>({...x}));
+  blocks.push({bed,wake,hours:sleepHours(bed,wake)});
+  blocks.sort((x,y)=>x.bed.localeCompare(y.bed));
+  await writeSleep(blocks);
+  toast('Sleep added');
+}
+async function removeSleepBlock(i){
+  const blocks=sleepBlocks(sleepDoc(me.uid,todayStr())).map(x=>({...x}));
+  blocks.splice(i,1); await writeSleep(blocks);
 }
 async function clearSleep(){ await deleteDoc(doc(cref(),'fun',`sleep_${todayStr()}_${me.uid}`)); }
+const t12s=x=>new Date('2000-01-01T'+x).toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'});
 const bedMin=x=>{ const [h,m]=x.bed.split(':').map(Number); let t=h*60+m; if(t<12*60) t+=1440; return t; };
 function sleepAvg(uid,ds){ const v=ds.map(d=>sleepDoc(uid,d)).filter(Boolean); return v.length? v.reduce((a,x)=>a+x.hours,0)/v.length : null; }
 function sleepCard(uid,color){
@@ -446,18 +461,20 @@ function sleepCard(uid,color){
 function renderSleep(pid){
   const d=todayStr(), mine=sleepDoc(me.uid,d), theirs=pid?sleepDoc(pid,d):null;
   const last=[...fun].filter(f=>f.kind==='sleep'&&f.uid===me.uid).sort((x,y)=>y.date.localeCompare(x.date))[0];
-  const bed=(mine||last||{}).bed||'23:00', wake=(mine||last||{}).wake||'06:00';
+  const mb=sleepBlocks(mine);
+  const bed=mb.length?'':((last||{}).bed||'23:00'), wake=mb.length?'':((last||{}).wake||'06:00');
   const ok=x=>x&&x.hours>=SLEEP_TARGET;
   let face='<span class="st muted">○</span>';
   if(pid){ if(ok(mine)&&ok(theirs)) face='<span class="st">😊</span>'; else if(ok(mine)||ok(theirs)) face='<span class="st">😢</span>'; }
   $('v-sleep').innerHTML=`
-    <div class="card"><h3>Last night’s sleep</h3>
-      <p class="muted" style="margin:4px 0 0">Log it in the morning. ${SLEEP_TARGET} hours or more counts as a full night. 😊 means you both got enough, 😢 means only one of you did.</p>
+    <div class="card"><h3>Today’s sleep</h3>
+      <p class="muted" style="margin:4px 0 0">Add each sleep separately, like last night and an afternoon nap. They all add up to one total for the day. ${SLEEP_TARGET} hours or more in total counts as a full night. 😊 means you both got enough, 😢 means only one of you did.</p>
       <div class="row" style="margin-top:12px">
         <label>Went to bed <input type="time" id="sb" value="${bed}" style="width:140px"></label>
         <label>Woke up <input type="time" id="sw" value="${wake}" style="width:140px"></label>
-        <button class="btn" id="ss">Save</button>${mine?'<button class="btn ghost" id="sc">Remove</button>':''}
+        <button class="btn" id="ss">${mb.length?'Add another sleep':'Add sleep'}</button>${mine?'<button class="btn ghost" id="sc">Remove all</button>':''}
       </div>
+      ${mb.map((x,i)=>`<div class="find" style="border-left:4px solid var(--me);display:flex;align-items:center;justify-content:space-between;gap:8px"><span>😴 <b>${t12s(x.bed)}</b> → <b>${t12s(x.wake)}</b> · ${x.hours}h</span><button class="pdel" data-sdel="${i}" aria-label="Remove this sleep">✕</button></div>`).join('')}
       <div class="trow" style="margin-top:14px;grid-template-columns:1fr 90px 90px 44px"><span class="muted">Today</span>
         <span style="text-align:center;color:var(--me)"><b>${mine?mine.hours+'h':'–'}</b></span>
         <span style="text-align:center;color:var(--you)"><b>${theirs?theirs.hours+'h':'–'}</b></span>${face}</div>
@@ -466,6 +483,7 @@ function renderSleep(pid){
     <div class="grid2" style="margin-top:14px">${sleepCard(me.uid,'var(--me)')}${pid?sleepCard(pid,'var(--you)'):waitingCard}</div>`;
   $('ss').onclick=()=>saveSleep($('sb').value,$('sw').value);
   if($('sc')) $('sc').onclick=clearSleep;
+  $('v-sleep').querySelectorAll('[data-sdel]').forEach(b=>b.onclick=()=>removeSleepBlock(Number(b.dataset.sdel)));
 }
 
 /* ---------- when we meet wishlist ---------- */
@@ -713,14 +731,17 @@ function bindStatus(){
   $('nsave').onclick=async()=>{ await saveQuick($('ne').value,$('nw').value); };
   if($('nclr')) $('nclr').onclick=clearNow;
 }
-function duaBubbleHTML(){
+function renderDuaModal(){
   const duas=fun.filter(f=>f.kind==='dua').sort((a,b)=>a.id.localeCompare(b.id));
-  if(!duas.length) return `<div class="bubble in" style="--c:var(--gold);max-width:none;margin:0 0 14px"><small>🤲 Dua</small><p>No duas saved yet. Add one in the Quran &amp; duas tab 🤍</p></div>`;
-  const n=Math.floor(Date.now()/864e5), d=duas[(n+duaIdx)%duas.length];
-  return `<div class="bubble in" style="--c:var(--gold);max-width:none;margin:0 0 14px"><small>🤲 Dua · ${esc(d.title)} · added by ${esc(nameOf(d.by))}</small>
-    <p>${esc(d.text||d.title)}</p>${duas.length>1?'<div style="margin-top:8px"><button class="btn ghost small" id="dnext">Next dua</button></div>':''}</div>`;
+  let h;
+  if(!duas.length) h='<h3>🤲 Dua</h3><p class="muted">No duas saved yet. Add one in the Quran &amp; duas tab 🤍</p>';
+  else { const n=Math.floor(Date.now()/864e5), d=duas[(n+duaIdx)%duas.length];
+    h=`<small class="muted">🤲 Dua · ${esc(d.title)} · added by ${esc(nameOf(d.by))}</small><p style="white-space:pre-wrap;font-size:17px;margin:8px 0 0">${esc(d.text||d.title)}</p>`; }
+  $('duabody').innerHTML=h;
+  $('duanext').style.display=duas.length>1?'':'none';
 }
-function bindDua(){ if($('dnext')) $('dnext').onclick=()=>{ duaIdx++; render(); }; }
+function openDua(){ renderDuaModal(); $('duamodal').classList.remove('hidden'); }
+function bindDua(){}
 function spiritChartHTML(pid){
   const ds=lastDays(14), uids=pid?[me.uid,pid]:[me.uid], cols=['var(--me)','var(--you)'];
   const lab=ds.map(d=>`<span>${d.slice(8)}</span>`).join('');
@@ -945,10 +966,23 @@ function bindNudges(){
 /* ---------- quran & duas ---------- */
 const quranDoc=(uid,d)=>fun.find(f=>f.id===`quran_${d}_${uid}`);
 const qTag=q=>q.ayahs?` <span class="tag">${q.ayahs} ayahs</span>`:(q.pages?` <span class="tag">${q.pages} pages</span>`:'');
+const quranEntries=q=>q?(Array.isArray(q.entries)&&q.entries.length?q.entries:[{what:q.what||'',ayahs:q.ayahs||0,pages:q.pages||0}]):[];
+async function writeQuran(entries){
+  const d=todayStr(), id=`quran_${d}_${me.uid}`;
+  if(!entries.length){ await deleteDoc(doc(cref(),'fun',id)); return; }
+  // what and ayahs stay as combined fields so the charts, streaks and cards keep working
+  await setDoc(doc(cref(),'fun',id),{kind:'quran',date:d,uid:me.uid,entries,what:entries.map(e=>e.what).join(', '),ayahs:entries.reduce((a,e)=>a+(e.ayahs||0),0)});
+}
 async function saveQuran(what,ayahs){
-  const d=todayStr(); if(!what.trim()) return;
-  await setDoc(doc(cref(),'fun',`quran_${d}_${me.uid}`),{kind:'quran',date:d,uid:me.uid,what:what.trim(),ayahs:Math.max(0,Math.floor(Number(ayahs)||0))});
-  toast('Saved');
+  if(!what.trim()) return;
+  const entries=quranEntries(quranDoc(me.uid,todayStr())).map(e=>({...e}));
+  entries.push({what:what.trim(),ayahs:Math.max(0,Math.floor(Number(ayahs)||0))});
+  await writeQuran(entries);
+  toast('Added');
+}
+async function removeQuranEntry(i){
+  const entries=quranEntries(quranDoc(me.uid,todayStr())).map(e=>({...e}));
+  entries.splice(i,1); await writeQuran(entries);
 }
 async function clearQuran(){ await deleteDoc(doc(cref(),'fun',`quran_${todayStr()}_${me.uid}`)); }
 function quranStreak(uid){
@@ -967,7 +1001,7 @@ function quranCard(uid,color){
   const week=lastDays(7).filter(x=>quranDoc(uid,x)).length;
   const ayahs=lastDays(30).reduce((a,x)=>a+((quranDoc(uid,x)||{}).ayahs||0),0);
   const recent=lastDays(7).reverse().map(x=>{ const q=quranDoc(uid,x);
-    return q?`<div class="find" style="border-left:4px solid ${color}"><small class="muted">${x}</small><br>${esc(q.what)}${qTag(q)}</div>`:''; }).join('');
+    return q?`<div class="find" style="border-left:4px solid ${color}"><small class="muted">${x}</small><br>${quranEntries(q).map(e=>esc(e.what)+qTag(e)).join('<br>')}</div>`:''; }).join('');
   return `<div class="card person"><h3><span class="dot" style="background:${color}"></span>${esc(nameOf(uid))}${uid===me.uid?' <span class="tag">you</span>':''}</h3>
     <div class="stats"><div><span class="big" style="color:${color}">${week}/7</span><small>days read this week</small></div>
     <div><span class="big">${quranStreak(uid)}</span><small>day streak</small></div>
@@ -982,10 +1016,12 @@ function renderQuran(pid){
     <div class="qhead"><h2>📖 Quran &amp; duas</h2><button class="btn ghost small" id="qclose">Close ✕</button></div>
     <div class="card"><h3>Quran today</h3>
       ${quranRead>=1?`<p style="margin:6px 0 0">You read for <b>${quranRead} min</b> ⏱️ What did you read?</p>`:''}<p class="muted" style="margin:4px 0 0">${bothToday?'You both read today 🤍':(mine||theirs?'One of you has read today. 😢':'Write what you read today, like “Surah Al-Kahf, ayah 1 to 10”.')}</p>
-      <div class="row" style="margin-top:12px"><input id="qw" style="flex:1;min-width:200px" placeholder="What did you read?" value="${mine?esc(mine.what):''}">
-        <input id="qp" type="number" min="0" style="width:110px" placeholder="Ayahs" aria-label="Ayahs read" value="${mine&&mine.ayahs?mine.ayahs:''}">
-        <button class="btn" id="qs">Save</button>${mine?'<button class="btn ghost" id="qc">Remove</button>':''}</div>
-      ${pid?`<div class="find" style="border-left:4px solid var(--you)"><b>${esc(nameOf(pid))}</b> ${theirs?`read: ${esc(theirs.what)}${qTag(theirs)}`:'<span class="muted">hasn’t logged yet</span>'}</div>`:''}
+      <div class="row" style="margin-top:12px"><input id="qw" style="flex:1;min-width:200px" placeholder="What did you read?">
+        <input id="qp" type="number" min="0" style="width:110px" placeholder="Ayahs" aria-label="Ayahs read">
+        <button class="btn" id="qs">${mine?'Add another':'Add'}</button>${mine?'<button class="btn ghost" id="qc">Remove all</button>':''}</div>
+      ${quranEntries(mine).map((e,i)=>`<div class="find" style="border-left:4px solid var(--me);display:flex;align-items:center;justify-content:space-between;gap:8px"><span>${esc(e.what)}${qTag(e)}</span><button class="pdel" data-qdel="${i}" aria-label="Remove this entry">✕</button></div>`).join('')}
+      ${mine&&quranEntries(mine).length>1?`<p class="muted" style="margin:8px 0 0;font-size:14px">Total today: <b>${mine.ayahs||0} ayahs</b></p>`:''}
+      ${pid?`<div class="find" style="border-left:4px solid var(--you)"><b>${esc(nameOf(pid))}</b> ${theirs?`read: ${quranEntries(theirs).map(e=>esc(e.what)+qTag(e)).join(' · ')}`:'<span class="muted">hasn’t logged yet</span>'}</div>`:''}
     </div>
     <div class="grid2" style="margin-top:14px">${quranCard(me.uid,'var(--me)')}${pid?quranCard(pid,'var(--you)'):waitingCard}</div>
     <div class="card" style="margin-top:14px"><h3>Our duas</h3>
@@ -1002,6 +1038,8 @@ function renderQuran(pid){
   $('qclose').onclick=()=>setQ(false);
   $('qs').onclick=()=>saveQuran($('qw').value,$('qp').value);
   if($('qc')) $('qc').onclick=clearQuran;
+  $('v-quran').querySelectorAll('[data-qdel]').forEach(b=>b.onclick=()=>removeQuranEntry(Number(b.dataset.qdel)));
+  $('qw').onkeydown=e=>{ if(e.key==='Enter') $('qs').click(); };
   $('da').onclick=async()=>{ await addDua($('dt').value,$('dx').value); };
   $('v-quran').querySelectorAll('[data-dx]').forEach(b=>b.onclick=()=>deleteDua(b.dataset.dx));
 }
@@ -1605,7 +1643,7 @@ function enHTML(){ const t0=todayStr(), ds=enDay(), isT=ds===t0, sl=sleepDoc(me.
   <details style="margin-top:10px"><summary class="muted">Not sure? Quick body check</summary><div style="margin-top:6px">${['eyes heavy or dry','yawning or slumping','brain foggy','hard to start a boring task'].map((x,i)=>`<div class="ptask"><button class="pchk" data-ebody="${i}" aria-label="${x}">${PK.eb.includes(i)?'☑':'☐'}</button><span class="ptxt">${x}</span></div>`).join('')}<p style="margin:6px 0 0">More ticks means a lower number. Suggests about <b>${sug}</b>. Sad but wide awake is still a 4.</p></div></details></section>`+
   `<section class="card" style="margin-bottom:14px"><h2>🧪 Log a lever</h2><p class="muted" style="margin:4px 0 8px">Tap when you do one. It’s stamped with the time.</p><div class="row" style="gap:6px;flex-wrap:wrap">${LV.map(([c,n])=>`<button class="btn ghost small" data-elv="${c}" aria-label="Log ${n}">${n}</button>`).join('')}</div></section>`:'')+
   `<section class="card" style="margin-bottom:14px"><h2>Your day</h2>${svg}<small class="muted">Hours of the day along the bottom. T marks a tense moment, letters mark levers.</small></section>`+
-  `<section class="card" style="margin-bottom:14px"><div class="row" style="gap:6px;flex-wrap:nowrap"><div style="flex:1;min-width:0"><small class="muted">Sleep (from your Sleep tab)</small><div>${sl?`${t12(sl.bed)} → ${t12(sl.wake)} · ${sl.hours}h`:'<span class="muted">Not logged yet</span>'}</div></div><label style="flex:1;min-width:0"><small class="muted">Cycle day (optional)</small><input type="number" inputmode="numeric" data-eday="cd" value="${esc(String(D.cd===undefined?'':D.cd))}" aria-label="Cycle day" style="width:100%"></label></div><textarea data-eday="note" rows="2" placeholder="Notes for the day" aria-label="Notes" style="width:100%;margin-top:8px">${esc(D.note||'')}</textarea>${E.map(f=>`<div class="ptask"><span class="ptxt"><b>${tm(f.ts)}</b> ${f.v?`${f.v} · ${ENL[f.v]}${f.t?' · tense':''}`:''}${(f.lv||[]).map(c=>' '+esc(LVN[c]||c)).join('')}</span><button class="pdel" data-fdel="${f.id}" aria-label="Delete">✕</button></div>`).join('')}</section>`+enPatterns(); }
+  `<section class="card" style="margin-bottom:14px"><div class="row" style="gap:6px;flex-wrap:nowrap"><div style="flex:1;min-width:0"><small class="muted">Sleep (from your Sleep tab)</small><div>${sl?`${sleepBlocks(sl).map(x=>`${t12(x.bed)} → ${t12(x.wake)}`).join(', ')} · ${sl.hours}h`:'<span class="muted">Not logged yet</span>'}</div></div><label style="flex:1;min-width:0"><small class="muted">Cycle day (optional)</small><input type="number" inputmode="numeric" data-eday="cd" value="${esc(String(D.cd===undefined?'':D.cd))}" aria-label="Cycle day" style="width:100%"></label></div><textarea data-eday="note" rows="2" placeholder="Notes for the day" aria-label="Notes" style="width:100%;margin-top:8px">${esc(D.note||'')}</textarea>${E.map(f=>`<div class="ptask"><span class="ptxt"><b>${tm(f.ts)}</b> ${f.v?`${f.v} · ${ENL[f.v]}${f.t?' · tense':''}`:''}${(f.lv||[]).map(c=>' '+esc(LVN[c]||c)).join('')}</span><button class="pdel" data-fdel="${f.id}" aria-label="Delete">✕</button></div>`).join('')}</section>`+enPatterns(); }
 async function addDeadline(){ const t=PD.dt.trim(); if(!t||!PD.dd){ toast('Add a title and a date'); return; }
   const d={kind:'deadline',by:me.uid,title:t.slice(0,120),course:PD.dc.trim().slice(0,60),date:PD.dd,done:false,doneOn:null,at:Date.now()}; PD.dt=PD.dc=PD.dd=''; calSel=''; planSig=''; renderPlan(); toast('Deadline added ✓');
   try{ await addDoc(collection(cref(),'fun'),d); }catch(e){ console.error(e); toast('Couldn’t save the deadline. Check your connection and try again.'); } }
@@ -2472,18 +2510,23 @@ $('diarybtn').onclick=()=>openPlanAt('diary','');
 $('qsched').onclick=()=>openPlanAt('sched',todayStr());
 $('qweek').onclick=()=>openPlanAt('plan','');
 $('duo').onclick=e=>{ const c=e.target.closest('.dcard'); if(!c) return; if(c.dataset.setup){ goTab('p25'); return; } if(c.dataset.u){ avU=c.dataset.u; avWk=false; renderAv(); $('avmodal').classList.remove('hidden'); } };
+$('duapill').onclick=openDua;
+$('duanext').onclick=()=>{ duaIdx++; renderDuaModal(); };
+$('duaclose').onclick=()=>$('duamodal').classList.add('hidden');
+$('duamodal').onclick=e=>{ if(e.target===$('duamodal')) $('duamodal').classList.add('hidden'); };
 $('avmodal').onclick=e=>{ if(e.target===$('avmodal')) $('avmodal').classList.add('hidden'); };
 $('p25back').onclick=()=>goTab(prevTab||'dash');
 railBtn.onclick=()=>setRail(!railEl.classList.contains('open'));
 railBg.onclick=()=>setRail(false);
 $('qedge').onclick=()=>setQ(true);
 $('qbg').onclick=()=>setQ(false);
-document.addEventListener('keydown',e=>{ if(e.key==='Escape'){ $('avmodal').classList.add('hidden'); if(!$('moodmodal').classList.contains('hidden')) closeMood(); if(!$('planmodal').classList.contains('hidden')) closePlan(); setRail(false); if(qopen) setQ(false); } });
+document.addEventListener('keydown',e=>{ if(e.key==='Escape'){ $('avmodal').classList.add('hidden'); $('duamodal').classList.add('hidden'); if(!$('moodmodal').classList.contains('hidden')) closeMood(); if(!$('planmodal').classList.contains('hidden')) closePlan(); setRail(false); if(qopen) setQ(false); } });
 const RAIL_INFO={goals:['🎯','Goals'],problems:['🧩','Problems'],fun:['🎈','Fun'],jar:['💌','Love jar']};
 const avSm={}; let avU=null, avWk=false;
 function avGameHTML(u,mine){ const sm=avSm[u], g=sm&&sm.gp; if(!g) return mine?`<div style="width:100%;margin-top:10px;padding:10px;border:1px dashed var(--line);border-radius:14px"><b>🎯 Game plan</b><div><small class="muted">Nothing here yet. Add it in My space › Goals.</small></div></div>`:'';
-  const H=g.h||[], X=g.x||[], dn=H.filter(x=>x[1]).length;
-  return `<div style="width:100%;margin-top:10px;padding:10px;border:1px solid var(--line);border-radius:14px;text-align:left"><b>🎯 Game plan</b>${g.d?`<div style="margin:4px 0"><b>${esc(g.d)}</b></div>`:''}${H.length?`<small class="muted">How I’ll get there · ${dn}/${H.length}</small>`+H.map(x=>`<div style="font-size:14px;margin-top:3px">${x[1]?'☑':'☐'} <span style="${x[1]?'text-decoration:line-through;opacity:.6':''}">${esc(x[0])}</span></div>`).join(''):''}${X.length?`<div style="margin-top:8px"><small class="muted">Letting go of</small></div>`+X.map(x=>`<div style="font-size:14px;margin-top:3px">✂️ ${esc(x)}</div>`).join(''):''}</div>`; }
+  const I=Array.isArray(g.i)?g.i:[...(g.d?[g.d]:[]),...(g.h||[]).map(x=>x[0]),...(g.x||[])];
+  if(!I.length) return mine?`<div style="width:100%;margin-top:10px;padding:10px;border:1px dashed var(--line);border-radius:14px"><b>🎯 Game plan</b><div><small class="muted">Nothing here yet. Add it in My space › Goals.</small></div></div>`:'';
+  return `<div style="width:100%;margin-top:10px;padding:10px;border:1px solid var(--line);border-radius:14px;text-align:left"><b>🎯 Game plan</b>${I.map(x=>`<div style="font-size:14px;margin-top:4px;white-space:pre-wrap">• ${esc(x)}</div>`).join('')}</div>`; }
 function avSchedHTML(u,mine){ const t0=todayStr(), all=!!mine, today=schedItems(u,t0,all), row=x=>`<div style="font-size:14px;margin-top:3px">${x.ic} <b>${esc(x.n)}</b> <span class="muted">${schTime(x)}</span></div>`;
   let body; if(!avWk) body=today.length?today.slice(0,4).map(row).join('')+(today.length>4?`<small class="muted">+${today.length-4} more today</small>`:''):`<small class="muted">${mine?'Nothing planned for today':'Nothing shared for today'}</small>`;
   if(!avWk){ const tm=schedItems(u,pdate(t0,1),all); body+=`<div style="margin-top:8px;text-align:left"><small class="muted">Tomorrow</small>${tm.length?tm.slice(0,3).map(row).join('')+(tm.length>3?`<small class="muted">+${tm.length-3} more</small>`:''):'<div class="muted" style="font-size:13px">free</div>'}</div>`; }
@@ -2520,7 +2563,7 @@ function updateNav(){
   document.querySelectorAll('.tab').forEach(b => (b.dataset.tab===tab||(b.dataset.tab==='pray'&&prayRoom())) ? b.setAttribute('aria-current','page') : b.removeAttribute('aria-current'));
   const ri=RAIL_INFO[tab]; railBtn.classList.toggle('on',!!ri); $('railico').textContent=ri?ri[0]:'›';
   document.body.classList.toggle('in25',tab==='p25');
-  $('duo').classList.toggle('hidden',tab!=='dash');
+  $('duo').classList.toggle('hidden',tab!=='dash'); $('duapill').classList.toggle('hidden',tab!=='dash');
 }
 
 /* ---------- render ---------- */
@@ -2651,7 +2694,6 @@ function renderDash(pid){
     ${pid ? `<div class="card together"><span class="big">${togetherStreak()}</span>
       <div><b>days in a row doing it together</b><div class="muted" style="font-size:14px">${
         (dayScore(me.uid,todayStr())===1 && dayScore(pid,todayStr())===1) ? 'You both finished everything today 💞' : 'Counts days when you both finish at least 60% of your habits'}</div></div></div>` : ''}
-    <div style="margin-top:14px">${duaBubbleHTML()}</div>
     <div class="grid2" style="margin-top:0">
       ${personPanel(me.uid,'var(--me)')}
       ${pid ? personPanel(pid,'var(--you)') : '<div class="card muted">Your partner’s dashboard will show up here once they join.</div>'}

@@ -374,3 +374,7 @@
 body.in25 .duorow{display:none}
 
 body.in25 #diarybtn{display:none}
+
+/* dua pill next to the avatars */
+.duapill{flex:none;border-radius:999px;padding:6px 12px;border-color:var(--gold);white-space:nowrap}
+.duapill.hidden{display:none}

@@ -366,13 +366,13 @@ function week(){const k=mon(),w=P.wk[k]=P.wk[k]||{};const f=(l,key,ta)=>`<small 
  <div class="pc">${f('Wild card: something I’ve NEVER done','wild')}<button class="btn ghost" style="margin-top:10px;width:100%" data-a="flag" data-k="wd">${w.wd?'Wild card DONE ✓':'Wild card done? +75 XP'}</button></div>
  <div class="pc">${f('This week I became more…','became')}<div style="margin-top:8px">${f('Next week I dare to…','dare')}</div></div>`}
 
-function gpV(){const G=P.gp||{dir:'',how:[],drop:[]},H=G.how||[],X=G.drop||[],dn=H.filter(x=>x.done).length;
- return `<div class="pc" style="border-color:var(--gold);border-width:2px"><b>🧭 My game plan</b><p class="muted" style="margin:4px 0 8px">The direction I’m choosing, how I’ll get there, and what I’m letting go of. Shows on my avatar.</p>
- <small class="muted">The direction I’m choosing</small><input type="text" data-f="gpdir" value="${ctx.esc(G.dir||'')}" placeholder="e.g. Going into data science" maxlength="140">
- <div style="margin-top:12px"><small class="muted">How I’ll get there${H.length?' · '+dn+'/'+H.length:''}</small></div>${H.map((x,i)=>`<div class="tk"><button class="btn ghost small" data-a="gptog" data-i="${i}" aria-label="Toggle step">${x.done?'☑':'☐'}</button><span style="flex:1;${x.done?'text-decoration:line-through;opacity:.6':''}">${ctx.esc(x.t)}</span><button class="btn ghost small" data-a="gpdel" data-i="${i}" aria-label="Delete">✕</button></div>`).join('')}
- <div class="row" style="margin-top:6px"><input type="text" id="p25gpn" placeholder="Add a step" maxlength="120" style="flex:1"><button class="btn" data-a="gpadd">Add</button></div>
- <div style="margin-top:12px"><small class="muted">What I’m letting go of (things I’m choosing to forget or stop chasing)</small></div>${X.map((x,i)=>`<div class="tk"><span style="flex:1">✂️ ${ctx.esc(x.t)}</span><button class="btn ghost small" data-a="gpxdel" data-i="${i}" aria-label="Remove">✕</button></div>`).join('')}
- <div class="row" style="margin-top:6px"><input type="text" id="p25gpx" placeholder="Add one" maxlength="120" style="flex:1"><button class="btn" data-a="gpxadd">Add</button></div></div>`}
+const gpItems=()=>{const G=P.gp||{};if(Array.isArray(G.items))return G.items;
+ return [...(G.dir?[{t:G.dir}]:[]),...(G.how||[]).map(x=>({t:x.t,done:!!x.done})),...(G.drop||[]).map(x=>({t:x.t}))]};
+function gpV(){const I=gpItems();
+ return `<div class="pc" style="border-color:var(--gold);border-width:2px"><b>🧭 My game plan</b><p class="muted" style="margin:4px 0 8px">Write whatever comes to mind: the direction I’m choosing, how I’ll get there, what I’m letting go of. Add as many as you like. Shows on my avatar.</p>
+ <textarea id="p25gpn" rows="2" maxlength="300" placeholder="Type anything, then tap Save" style="width:100%"></textarea>
+ <div class="row" style="margin-top:6px"><button class="btn" data-a="gpadd">Save</button></div>
+ ${I.map((x,i)=>`<div class="tk"><span style="flex:1;white-space:pre-wrap">${ctx.esc(x.t)}</span><button class="btn ghost small" data-a="gpdel" data-i="${i}" aria-label="Delete">✕</button></div>`).join('')||'<p class="muted" style="margin:10px 0 0;font-size:14px">Nothing here yet.</p>'}</div>`}
 function goalsV(){let h=gpV()+`<p class=\"muted\">Add a number or date to each goal. Tick only when it’s truly part of who you are.</p>`;
  h+=P.goals.map(g=>{const s=g.link&&gl(g.link.id),p=goalPct(g);return `<div class="pc"><div class="row" style="flex-wrap:nowrap"><input type="text" data-f="gt" data-id="${g.id}" value="${ctx.esc(g.t)}" placeholder="Goal" style="flex:1"><button class="btn ghost small" data-a="delgoal" data-id="${g.id}" aria-label="Delete">✕</button></div>
  <input type="text" data-f="gs" data-id="${g.id}" value="${ctx.esc(g.sp)}" placeholder="specifically: a number or a date" style="margin-top:6px">
@@ -431,17 +431,14 @@ function bind(el){
   else if(a==='addgoal'){const v=$('p25ng').value.trim();if(v)P.goals.push({id:rid(),t:v,sp:'',ck:false,link:null})}
   else if(a==='delgoal'){P.goals=P.goals.filter(g=>g.id!==id)}
   else if(a==='gbump'){const g=P.goals.find(q=>q.id===id),s=g.link&&gl(g.link.id);if(s)ctx.bumpGoal(s,+d.by);return}
-  else if(a==='gpadd'){const v=$('p25gpn').value.trim();if(v){P.gp=P.gp||{dir:'',how:[],drop:[]};P.gp.how.push({t:v.slice(0,120),done:false})}}
-   else if(a==='gptog'){const x=P.gp&&P.gp.how[+d.i];if(x)x.done=!x.done}
-   else if(a==='gpdel'){if(P.gp)P.gp.how.splice(+d.i,1)}
-   else if(a==='gpxadd'){const v=$('p25gpx').value.trim();if(v){P.gp=P.gp||{dir:'',how:[],drop:[]};P.gp.drop.push({t:v.slice(0,120)})}}
-   else if(a==='gpxdel'){if(P.gp)P.gp.drop.splice(+d.i,1)}
+  else if(a==='gpadd'){const v=$('p25gpn').value.trim();if(v){P.gp={items:[...gpItems().map(x=>({...x})),{t:v.slice(0,300)}]}}}
+   else if(a==='gpdel'){P.gp={items:gpItems().filter((x,i)=>i!==+d.i).map(x=>({...x}))}}
 else if(a==='addwin'){const v=$('p25nw').value.trim();if(v)P.wins.unshift({d:new Date().toLocaleDateString('en-GB',{day:'numeric',month:'short'}),t:v})}
   else if(a==='delwin')P.wins.splice(+d.i,1);
   save();draw();if(a==='openadd')setTimeout(()=>{const e=document.getElementById('p25nt_'+d.v);if(e){e.scrollIntoView({block:'center'});e.focus()}},60);if(a==='editc'&&P.editC)setTimeout(()=>{const e=document.getElementById('p25char');e&&e.scrollIntoView({behavior:'smooth',block:'start'})},60)})}
 
 function summary(){const s=stats(),S=traits();let last='';for(const d of ctx.lastDays(60).reverse()){if(anyTick(d)){last=d;break}}
- const G=P.gp||{},gp=(G.dir||(G.how||[]).length||(G.drop||[]).length)?{d:(G.dir||'').slice(0,140),h:(G.how||[]).slice(0,12).map(x=>[String(x.t).slice(0,120),x.done?1:0]),x:(G.drop||[]).slice(0,12).map(x=>String(x.t).slice(0,120))}:null;
+ const GI=gpItems(),gp=GI.length?{i:GI.slice(0,30).map(x=>String(x.t).slice(0,300))}:null;
  return{name:P.name||'Me',gp,av:P.av,st:s.st,lv:s.lv,title:s.title,x:s.x,xb:Math.round(s.pr*100),sk:streak(),last,start:P.start||ctx.todayStr(),S:{p:S.p,e:S.e,m:S.m,s:S.s,np:+!!S.np,ne:+!!S.ne,nm:+!!S.nm,ct:S.ct,pr:S.pr,pd:ctx.todayStr(),rd:S.rd}}}
 export function p25Summary(force){if(!ctx||!loaded||!P||P.step<99||(!force&&P.share===false))return null;return summary()}
 export function p25View(sm,size=300,ov){const t=ctx.todayStr();let m=0;if(sm.last!==t){const b=sm.last||sm.start||t;m=Math.min(12,Math.max(0,dd(b,t)-1))}const w=clamp(m/10);
