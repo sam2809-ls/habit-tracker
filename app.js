@@ -33,6 +33,8 @@ const SUGGEST = [
 const MILESTONES = [[25,'Getting stronger'],[50,'Halfway there'],[75,'Almost ready'],[100,'Ready']];
 
 let me=null, profile=null, couple=null, habits=[], goals=[], fun=[], logs=new Map();
+let pendingGo=null;
+try{ const q=new URLSearchParams(location.search); if(q.get('go')||q.get('st')){ pendingGo={go:q.get('go'),st:q.get('st')}; history.replaceState(null,'',location.pathname); } }catch(e){}
 let unsubs=[], tab='dash', editHabit=null, editGoal=null, duaIdx=0;
 
 /* ---------- dates ---------- */
@@ -236,15 +238,36 @@ function start(){
   const cid = profile.coupleId;
   const base = doc(db,'couples',cid);
   const cutoff = lastDays(70)[0];
-  unsubs.push(onSnapshot(base, s => { couple = s.data(); couple && couple.id===undefined && (couple.id=cid); checkAlerts(); snapRender(); if(!$('nickmodal').classList.contains('hidden')&&!isTyping()) renderNicks(); if(!$('notifmodal').classList.contains('hidden')) renderNotif(); }));
+  unsubs.push(onSnapshot(base, s => { couple = s.data(); couple && couple.id===undefined && (couple.id=cid); checkAlerts(); snapRender(); runPending(); if(!$('nickmodal').classList.contains('hidden')&&!isTyping()) renderNicks(); if(!$('notifmodal').classList.contains('hidden')) renderNotif(); }));
   unsubs.push(onSnapshot(collection(base,'habits'), s => { habits = s.docs.map(d=>({id:d.id,...d.data()})); snapRender(); }));
-  unsubs.push(onSnapshot(collection(base,'fun'), s => { fun = s.docs.map(d=>({id:d.id,...d.data()})); funLoaded=true; lastLive=Date.now(); try{ planLive(); }catch(e){} checkAlerts(); snapRender(); }));
+  unsubs.push(onSnapshot(collection(base,'fun'), s => { fun = s.docs.map(d=>({id:d.id,...d.data()})); funLoaded=true; lastLive=Date.now(); try{ planLive(); }catch(e){} checkAlerts(); snapRender(); runPending(); }));
   unsubs.push(onSnapshot(collection(base,'goals'), s => { goals = s.docs.map(d=>({id:d.id,...d.data()})); snapRender(); }));
   unsubs.push(onSnapshot(query(collection(base,'logs'), where('date','>=',cutoff)), s => {
     logs = new Map(s.docs.map(d=>[d.id, d.data()])); snapRender();
   }));
   $('codeInfo').textContent = 'Partner code: ' + cid;
 }
+/* ---------- app icon shortcuts: long-press the icon to set status or mood ---------- */
+function leaveAfterShortcut(){ setTimeout(()=>{ try{ window.close(); }catch(e){} },1100); }
+function runPending(){
+  if(!pendingGo||!me||!profile||!couple||!funLoaded) return;
+  const g=pendingGo; pendingGo=null;
+  if(g.st){
+    const all=[...STATUS_PRESETS,...fun.filter(f=>f.kind==='quick'&&f.uid===me.uid).map(q=>[q.emoji,q.text])];
+    const hit=all.find(([e,t])=>t.toLowerCase()===g.st.toLowerCase())||['💭',g.st];
+    setNow(hit[0],hit[1]).then(leaveAfterShortcut); return;
+  }
+  if(g.go==='mood'){ $('moodbtn').click(); return; }
+  if(g.go==='status'){ renderQuickStatus(); $('qstmodal').classList.remove('hidden'); }
+}
+function renderQuickStatus(){
+  const quick=fun.filter(f=>f.kind==='quick'&&f.uid===me.uid), cur=statusOf(me.uid);
+  $('qstbody').innerHTML=`<h3>What are you up to?</h3><p class="muted" style="margin:4px 0 0">${cur?`Now: ${esc(cur.emoji)} ${esc(cur.text)}`:'Tap one to let '+(partnerId()?esc(nickOf(partnerId())):'your partner')+' know.'}</p>
+    <div class="chips" style="margin-top:10px">${[...STATUS_PRESETS,...quick.map(q=>[q.emoji,q.text])].map(([e,t])=>`<button class="chip qa" data-qse="${esc(e)}" data-qst="${esc(t)}">${esc(e)} ${esc(t)}</button>`).join('')}</div>`;
+  $('qstbody').querySelectorAll('[data-qst]').forEach(b=>b.onclick=async()=>{ await setNow(b.dataset.qse,b.dataset.qst); $('qstmodal').classList.add('hidden'); leaveAfterShortcut(); });
+}
+$('qstclose').onclick=()=>$('qstmodal').classList.add('hidden');
+$('qstmodal').onclick=e=>{ if(e.target===$('qstmodal')) $('qstmodal').classList.add('hidden'); };
 const cref = () => doc(db,'couples',profile.coupleId);
 
 function confetti(){
@@ -458,6 +481,33 @@ function sleepCard(uid,color){
     <p class="muted" style="margin:12px 0 0">Bedtime: <b>${steady}</b></p>
     <div class="sbars" aria-label="Hours slept, last 7 days">${bars}</div></div>`;
 }
+function sleepInsights(uid,color){
+  const days=lastDays(14), docs=days.map(d=>[d,sleepDoc(uid,d)]).filter(x=>x[1]);
+  if(docs.length<2) return `<div class="card person"><h3><span class="dot" style="background:${color}"></span>${esc(nameOf(uid))} · insights</h3><p class="muted" style="margin:8px 0 0">Log at least 2 days of sleep to see your patterns.</p></div>`;
+  const main=x=>sleepBlocks(x).reduce((m,b)=>b.hours>m.hours?b:m,sleepBlocks(x)[0]);
+  const avgOf=a=>a.reduce((p,q)=>p+q,0)/a.length;
+  const total=avgOf(docs.map(([,x])=>x.hours));
+  const night=avgOf(docs.map(([,x])=>main(x).hours));
+  const napDays=docs.filter(([,x])=>sleepBlocks(x).length>1);
+  const nap=napDays.length?avgOf(napDays.map(([,x])=>x.hours-main(x).hours)):0;
+  const bed=avgOf(docs.map(([,x])=>bedMin(main(x)))), wake=avgOf(docs.map(([,x])=>{ const [h,m]=main(x).wake.split(':').map(Number); return h*60+m; }));
+  const clock=mins=>{ const t=((Math.round(mins)%1440)+1440)%1440; return t12s(`${String(Math.floor(t/60)).padStart(2,'0')}:${String(t%60).padStart(2,'0')}`); };
+  let low=0; for(const d of [...days].reverse()){ const x=sleepDoc(uid,d); if(!x){ if(d===todayStr()) continue; break; } if(x.hours<6) low++; else break; }
+  const best=docs.reduce((a,b)=>b[1].hours>a[1].hours?b:a), worst=docs.reduce((a,b)=>b[1].hours<a[1].hours?b:a);
+  const f=n=>(Math.round(n*10)/10)+'h';
+  let note;
+  if(low>=2) note=`You’ve slept under 6 hours ${low} days in a row. Try an earlier night tonight 🌙`;
+  else if(total>=SLEEP_TARGET) note='You’re getting enough sleep on average. Keep it going 🤍';
+  else note=`You’re about ${f(SLEEP_TARGET-total)} short of ${SLEEP_TARGET}h a day on average. A small earlier bedtime would help.`;
+  return `<div class="card person"><h3><span class="dot" style="background:${color}"></span>${esc(nameOf(uid))} · insights</h3>
+    <p class="muted" style="margin:4px 0 8px;font-size:14px">Last 14 days · ${docs.length} days logged</p>
+    <div class="stats"><div><span class="big" style="color:${color}">${f(total)}</span><small>average per day</small></div>
+      <div><span class="big">${f(night)}</span><small>main sleep</small></div>
+      <div><span class="big">${napDays.length?f(nap):'–'}</span><small>nap${napDays.length?`, ${napDays.length} days`:''}</small></div></div>
+    <p style="margin:10px 0 0">Usual bedtime <b>${clock(bed)}</b> · usual wake-up <b>${clock(wake)}</b></p>
+    <p class="muted" style="margin:6px 0 0;font-size:14px">Best: ${f(best[1].hours)} (${best[0].slice(5)}) · Shortest: ${f(worst[1].hours)} (${worst[0].slice(5)})</p>
+    <p style="margin:10px 0 0">${note}</p></div>`;
+}
 function renderSleep(pid){
   const d=todayStr(), mine=sleepDoc(me.uid,d), theirs=pid?sleepDoc(pid,d):null;
   const last=[...fun].filter(f=>f.kind==='sleep'&&f.uid===me.uid).sort((x,y)=>y.date.localeCompare(x.date))[0];
@@ -480,7 +530,8 @@ function renderSleep(pid){
         <span style="text-align:center;color:var(--you)"><b>${theirs?theirs.hours+'h':'–'}</b></span>${face}</div>
       <div class="trow thead" style="grid-template-columns:1fr 90px 90px 44px;border-top:0"><span></span><span>${esc(nameOf(me.uid))}</span><span>${pid?esc(nameOf(pid)):'Partner'}</span><span></span></div>
     </div>
-    <div class="grid2" style="margin-top:14px">${sleepCard(me.uid,'var(--me)')}${pid?sleepCard(pid,'var(--you)'):waitingCard}</div>`;
+    <div class="grid2" style="margin-top:14px">${sleepCard(me.uid,'var(--me)')}${pid?sleepCard(pid,'var(--you)'):waitingCard}</div>
+    <div class="grid2" style="margin-top:14px">${sleepInsights(me.uid,'var(--me)')}${pid?sleepInsights(pid,'var(--you)'):''}</div>`;
   $('ss').onclick=()=>saveSleep($('sb').value,$('sw').value);
   if($('sc')) $('sc').onclick=clearSleep;
   $('v-sleep').querySelectorAll('[data-sdel]').forEach(b=>b.onclick=()=>removeSleepBlock(Number(b.dataset.sdel)));
@@ -2511,6 +2562,9 @@ $('qsched').onclick=()=>openPlanAt('sched',todayStr());
 $('qweek').onclick=()=>openPlanAt('plan','');
 $('duo').onclick=e=>{ const c=e.target.closest('.dcard'); if(!c) return; if(c.dataset.setup){ goTab('p25'); return; } if(c.dataset.u){ avU=c.dataset.u; avWk=false; renderAv(); $('avmodal').classList.remove('hidden'); } };
 $('duapill').onclick=openDua;
+$('qsclose').onclick=()=>$('qsmodal').classList.add('hidden');
+$('qsmodal').onclick=e=>{ if(e.target===$('qsmodal')) $('qsmodal').classList.add('hidden'); };
+$('qsadd').onclick=async()=>{ await saveSleep($('qsb').value,$('qsw').value); if($('qsb').value&&$('qsw').value) $('qsmodal').classList.add('hidden'); };
 $('duanext').onclick=()=>{ duaIdx++; renderDuaModal(); };
 $('duaclose').onclick=()=>$('duamodal').classList.add('hidden');
 $('duamodal').onclick=e=>{ if(e.target===$('duamodal')) $('duamodal').classList.add('hidden'); };
@@ -2651,6 +2705,21 @@ function personPanel(uid, color, soft){
 }
 
 const prayN=(uid,d)=>{ const st=earliestLog(uid,id=>id.startsWith('prayer_')); return st&&d>=st ? cnt('prayer_',PRAYERS,uid,d) : -1; };
+function quickHTML(){
+  const d=todayStr(), w=waterCount(me.uid,d);
+  const chip=(pre,id,label,ic)=>`<button class="chip qa ${has(pre,id,me.uid,d)?'on':''}" data-ql="${pre}|${id}" aria-pressed="${has(pre,id,me.uid,d)}">${ic} ${esc(label)}</button>`;
+  const sl=sleepDoc(me.uid,d);
+  return `<div class="card" style="margin-bottom:14px"><h3>Quick add</h3>
+    <div class="chips" style="margin-top:8px"><button class="chip qa" id="qwat" aria-label="Add a glass of water">💧 +1 glass · ${w}/${WATER_N}</button>
+      <button class="chip qa" id="qslp" aria-label="Add sleep">😴 Add sleep${sl?` · ${sl.hours}h`:''}</button></div>
+    <div class="chips">${MEALS.map(([id,l])=>chip('meal_',id,l,'🍽️')).join('')}${TEA.map(([id,l])=>chip('tea_',id,l,'🍵')).join('')}</div></div>`;
+}
+function bindQuick(){
+  const el=$('v-dash'); if(!$('qwat')) return;
+  $('qwat').onclick=()=>setWater(waterCount(me.uid,todayStr())+1);
+  $('qslp').onclick=()=>{ $('qsb').value=''; $('qsw').value=''; $('qsmodal').classList.remove('hidden'); };
+  el.querySelectorAll('[data-ql]').forEach(b=>b.onclick=()=>{ const [pre,id]=b.dataset.ql.split('|'); toggleLog(pre,id); });
+}
 function renderDash(pid){
   const r = readiness();
   const marks = MILESTONES.map(([p,l]) => `<div class="mile ${r>=p?'hit':''}" style="left:${p===100?99.5:p}%"><span style="${p===100?'transform:translateX(-90%)':''}">${l}</span></div>`).join('');
@@ -2676,6 +2745,7 @@ function renderDash(pid){
 
   $('v-dash').innerHTML = `
     ${waiting}
+    ${quickHTML()}
     ${nudgeHTML(pid)}
     ${statusHTML(pid)}
     ${sickCardHTML(pid)}
@@ -2714,7 +2784,7 @@ function renderDash(pid){
       <div class="card"><h3>Weekly progress</h3><p class="muted" style="margin:4px 0 0;font-size:14px">Last 8 weeks · taller bars mean more habits done</p>
         <div class="weeks">${weeks}</div><div class="wl">${labels}</div></div>
     </div>`;
-  bindNudges(); bindStatus(); bindDua();
+  bindNudges(); bindStatus(); bindDua(); bindQuick();
 }
 
 function itemHTML(h, uid, readonly, color){
@@ -2724,6 +2794,32 @@ function itemHTML(h, uid, readonly, color){
     <span class="box">${done?'💗':''}</span><span class="t" style="flex:1">${esc(h.name)}</span><span class="tag">${esc(tag)}</span></button>`;
 }
 
+let hMonth=0, hWho='me';
+function habitGridHTML(pid){
+  const uid=(hWho==='partner'&&pid)?pid:me.uid, color=uid===me.uid?'var(--me)':'var(--you)';
+  const now=new Date(), base=new Date(now.getFullYear(),now.getMonth()+hMonth,1), y=base.getFullYear(), m=base.getMonth();
+  const dim=new Date(y,m+1,0).getDate(), t0=todayStr();
+  const ds=Array.from({length:dim},(_,i)=>fmt(new Date(y,m,i+1)));
+  const hs=hOf(uid);
+  const head=ds.map((d,i)=>`<th class="d">${i+1}</th>`).join('');
+  const rows=hs.map(h=>{
+    let on=0, poss=0;
+    const cells=ds.map(d=>{
+      const done=logs.has(logKey(h.id,uid,d)), off=d<h.start||d>t0, sick=!off&&!done&&isSick(uid,d);
+      if(!off&&!sick) poss++; if(done) on++;
+      const cls=done?'on':(off?'na':(sick?'sk':''));
+      const tap=(uid===me.uid&&d===t0)?` data-t="${h.id}" role="button" tabindex="0" aria-label="${esc(h.name)} today"`:'';
+      return `<td class="${cls}${d===t0?' today':''}"${tap} title="${d}${done?' ✓':''}"></td>`;
+    }).join('');
+    return `<tr><th class="n" title="${esc(h.name)}">${esc(h.name)}</th>${cells}<td class="tot">${on}/${poss}</td></tr>`;
+  }).join('');
+  const label=base.toLocaleDateString(undefined,{month:'long',year:'numeric'});
+  return `<div class="card" style="margin-top:14px"><div class="row" style="justify-content:space-between"><h3>Habit tracker</h3>
+    <div class="row" style="gap:6px"><button class="btn ghost small" data-hm="-1" aria-label="Previous month">◀</button><b style="min-width:120px;text-align:center">${esc(label)}</b><button class="btn ghost small" data-hm="1" aria-label="Next month" ${hMonth>=0?'disabled':''}>▶</button></div></div>
+    ${pid?`<div class="row" style="margin-top:8px"><button class="btn ${hWho==='me'?'':'ghost'} small" data-hw="me">${esc(nameOf(me.uid))}</button><button class="btn ${hWho==='partner'?'':'ghost'} small" data-hw="partner">${esc(nameOf(pid))}</button></div>`:''}
+    <p class="muted" style="margin:6px 0 8px;font-size:14px">A box fills in when you do the habit. ${uid===me.uid?'Tap today’s box to tick it.':''}</p>
+    ${hs.length?`<div class="hg" style="--c:${color}"><table><thead><tr><th class="n"></th>${head}<th></th></tr></thead><tbody>${rows}</tbody></table></div>`:'<p class="muted">Add a habit to start your tracker.</p>'}</div>`;
+}
 function renderHabits(pid){
   const mine = hOf(me.uid), theirs = pid ? hOf(pid) : [];
   const starter = habits.length===0 ? `<p class="muted" style="margin:10px 0 0">Tap to add a starter habit:</p><div class="chips">` +
@@ -2746,6 +2842,7 @@ function renderHabits(pid){
       <div class="card"><h3>Today · ${pid?esc(nameOf(pid)):'Partner'}</h3>
         ${theirs.map(h=>itemHTML(h,pid,true,'var(--you)')).join('') || '<p class="muted">Nothing to show yet.</p>'}</div>
     </div>
+    ${habitGridHTML(pid)}
     <div class="card" style="margin-top:14px"><h3>Manage habits</h3>
       ${habits.map(h=> editHabit===h.id ? `<div class="form" style="grid-template-columns:2fr 1.2fr 1.2fr auto auto" data-hform="${h.id}">
           <input data-hn value="${esc(h.name)}" aria-label="Habit name">
@@ -2757,7 +2854,9 @@ function renderHabits(pid){
     </div>`;
   $('ha').onclick = async () => { await addHabit($('hn').value,$('hc').value,$('hw').value,$('ho').value); };
   $('hn').onkeydown = e => { if(e.key==='Enter') $('ha').click(); };
-  $('v-habits').querySelectorAll('[data-t]').forEach(b => b.onclick = () => toggle(b.dataset.t));
+  $('v-habits').querySelectorAll('[data-t]').forEach(b => { b.onclick = () => toggle(b.dataset.t); b.onkeydown=e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); toggle(b.dataset.t); } }; });
+  $('v-habits').querySelectorAll('[data-hm]').forEach(b => b.onclick = () => { hMonth=Math.min(0,hMonth+Number(b.dataset.hm)); render(); });
+  $('v-habits').querySelectorAll('[data-hw]').forEach(b => b.onclick = () => { hWho=b.dataset.hw; render(); });
   $('v-habits').querySelectorAll('[data-del]').forEach(b => b.onclick = () => removeHabit(b.dataset.del));
   $('v-habits').querySelectorAll('[data-hedit]').forEach(b => b.onclick = () => { editHabit=b.dataset.hedit; render(); });
   $('v-habits').querySelectorAll('[data-hcancel]').forEach(b => b.onclick = () => { editHabit=null; render(); });

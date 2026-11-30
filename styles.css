@@ -385,3 +385,19 @@ body.in25 #diarybtn{display:none}
 .duorow .btn.small{padding:6px 9px;min-width:0;flex:none;font-size:16px;line-height:1}
 .duoq{flex-wrap:nowrap;gap:6px;justify-content:flex-end;flex:1 1 auto}
 .duapill{padding:6px 9px}
+
+/* quick add chips */
+.chip.qa{cursor:pointer;border-style:solid}
+.chip.qa.on{background:var(--me);color:#fff;border-color:var(--me)}
+/* classic habit grid */
+.hg{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.hg table{border-collapse:separate;border-spacing:3px;font-size:13px}
+.hg th.n{position:sticky;left:0;z-index:1;background:var(--card);text-align:left;white-space:nowrap;max-width:110px;overflow:hidden;text-overflow:ellipsis;padding-right:8px;font-weight:600}
+.hg th.d{font-size:10px;color:var(--muted);font-weight:500;text-align:center}
+.hg td{width:22px;min-width:22px;height:22px;border:1.5px solid var(--line);border-radius:6px;padding:0}
+.hg td.on{background:var(--c);border-color:var(--c)}
+.hg td.na{opacity:.3}
+.hg td.sk{background:var(--line);opacity:.6}
+.hg td.today{outline:2px solid var(--gold);outline-offset:1px}
+.hg td[data-t]{cursor:pointer}
+.hg td.tot{border:0;width:auto;padding-left:6px;font-size:12px;color:var(--muted);white-space:nowrap}
