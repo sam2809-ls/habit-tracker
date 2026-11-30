@@ -378,3 +378,10 @@ body.in25 #diarybtn{display:none}
 /* dua pill next to the avatars */
 .duapill{flex:none;border-radius:999px;padding:6px 12px;border-color:var(--gold);white-space:nowrap}
 .duapill.hidden{display:none}
+
+/* one tidy row: avatars, dua and planner buttons, icons only */
+.duorow{flex-wrap:nowrap;gap:6px}
+.duorow .duo{gap:10px;margin-right:4px}
+.duorow .btn.small{padding:6px 9px;min-width:0;flex:none;font-size:16px;line-height:1}
+.duoq{flex-wrap:nowrap;gap:6px;justify-content:flex-end;flex:1 1 auto}
+.duapill{padding:6px 9px}

@@ -1766,7 +1766,7 @@ function renderPlanBox(){ /* the Today card now lives in the planner; the 📝 T
 function renderPlanChip(){
   const b=$('planbtn'); if(!b||!me) return;
   const t=todayStr(), L=myTasks().filter(f=>f.date===t), X=choresOn(null,t), K=xOn(t), n=L.length+X.length+K.n, left=L.filter(f=>!f.done).length+X.filter(f=>!choreDone(f,t)).length+(K.n-K.dn);
-  b.innerHTML=`<span aria-hidden="true">📝 Today</span>${n?`<span class="pbub">${left||'✓'}</span>`:''}`;
+  b.innerHTML=`<span aria-hidden="true">📝</span>${n?`<span class="pbub">${left||'✓'}</span>`:''}`;
   b.setAttribute('aria-label','Planner'+(n?(left?`: ${left} left today`:': all done today'):''));
 }
 function errandsHTML(){ const E=myTasks().filter(f=>!f.date);
