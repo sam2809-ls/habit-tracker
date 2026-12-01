@@ -244,15 +244,30 @@ function dataErr(e){
 }
 /* ---------- push notifications when the app is closed (needs the Cloud Function in /functions) ---------- */
 const VAPID_KEY='BIeK9KTFk55Xxytem9ldsi93J5m_R5CY7EcA5yYgKxsKjaMqSkCgC_zgrIudAvTMV4gJD2GE4e_33XC6KOn5NNY';  // paste the Web Push certificate key from Firebase console → Project settings → Cloud Messaging
+let pushState={ok:false,msg:'Not checked yet'};
+const setPushState=(ok,msg)=>{ pushState={ok,msg}; try{ if(!$('notifmodal').classList.contains('hidden')) renderNotif(); }catch(e){} };
 async function registerPush(){
   try{
-    if(!VAPID_KEY||!me||!('Notification' in window)||Notification.permission!=='granted'||!('serviceWorker' in navigator)) return;
+    if(!VAPID_KEY) return setPushState(false,'The notification key is missing from the app.');
+    if(!me) return;
+    if(!('Notification' in window)||!('serviceWorker' in navigator)) return setPushState(false,'This browser can’t receive notifications.');
+    if(Notification.permission!=='granted') return setPushState(false,'Alerts aren’t allowed yet. Tap “Turn on alerts”.');
+    setPushState(false,'Connecting…');
     const {getMessaging,getToken,isSupported}=await import('https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging.js');
-    if(!(await isSupported())) return;
-    const reg=swReg||await navigator.serviceWorker.ready;
+    if(!(await isSupported())) return setPushState(false,'This browser doesn’t support push messages.');
+    const reg=await navigator.serviceWorker.ready;
     const token=await getToken(getMessaging(app),{vapidKey:VAPID_KEY,serviceWorkerRegistration:reg});
-    if(token&&localStorage.getItem('rr_fcm')!==token){ await updateDoc(doc(db,'users',me.uid),{fcmTokens:arrayUnion(token)}); localStorage.setItem('rr_fcm',token); }
-  }catch(e){}
+    if(!token) return setPushState(false,'Couldn’t get a notification address for this phone.');
+    try{ await updateDoc(doc(db,'users',me.uid),{fcmTokens:arrayUnion(token)}); }
+    catch(e){ return setPushState(false,'Got an address but couldn’t save it ('+((e&&e.code)||'error')+'). The database rules may need a small change.'); }
+    localStorage.setItem('rr_fcm',token);
+    setPushState(true,'This phone is ready to get notifications.');
+  }catch(e){ setPushState(false,'Something went wrong: '+((e&&(e.code||e.message))||'unknown')); }
+}
+async function sendPushTest(){
+  const id='pushtest_'+Date.now();
+  try{ await setDoc(doc(cref(),'fun',id),{kind:'pushtest',uid:me.uid,at:Date.now()}); toast('Test sent. It should pop up in a few seconds.'); setTimeout(()=>deleteDoc(doc(cref(),'fun',id)).catch(()=>{}),15000); }
+  catch(e){ toast('Couldn’t send the test'); }
 }
 let waitT=0;
 function start(){
@@ -959,18 +974,21 @@ function renderNotif(){
   $('notifbody').innerHTML=`
     <h3>Updates</h3>
     ${items.length?items.map(i=>`<div class="find"><b>${esc(i.title)}</b>${i.text?`<br>${esc(i.text)}`:''}<br><small class="muted">${ago(i.at)}</small></div>`).join(''):'<p class="muted">Nothing new yet.</p>'}
-    <h3 style="margin-top:20px">Alerts on this device</h3>
-    <p class="muted" style="margin:4px 0 8px">Pops up when something new arrives while the app is open or in the background.</p>
+    <h3 style="margin-top:20px">Notifications on this phone</h3>
+    <p class="muted" style="margin:4px 0 8px">Get your partner’s updates, nudges and the kitten’s messages, even when the app is closed.</p>
     ${perm==='default'?'<button class="btn small" id="nperm">Turn on alerts</button>':
-      perm==='granted'?'<p style="margin:0">Alerts are on 💗</p>':
-      perm==='denied'?'<p class="muted" style="margin:0">Alerts are blocked in your browser settings for this site.</p>':
-      '<p class="muted" style="margin:0">This device doesn’t support alerts in the browser.</p>'}
-    <h3 style="margin-top:20px">Keep running in background</h3>
-    <p class="muted" style="margin:4px 0 8px">Turn this on and leave the app in the background (don’t swipe it away). It checks for updates every few minutes.</p>
-    <button class="btn small" id="nkeep">${keepEl?'Turn keep-alive off':'Turn keep-alive on'}</button>
+      perm==='denied'?'<p class="muted" style="margin:0">Alerts are blocked in your phone’s settings for this app.</p>':
+      perm==='unsupported'?'<p class="muted" style="margin:0">This device doesn’t support alerts in the browser.</p>':''}
+    ${perm==='granted'?`<p style="margin:0">${pushState.ok?'✅':'⚠️'} ${esc(pushState.msg)}</p>
+      <div class="row" style="margin-top:8px"><button class="btn small" id="ntest">Send me a test</button><button class="btn ghost small" id="nretry">Reconnect</button></div>`:''}
+    ${pushState.ok?'':`<h3 style="margin-top:20px">Keep running in background</h3>
+    <p class="muted" style="margin:4px 0 8px">Only needed if the notifications above aren’t working. Leave the app in the background (don’t swipe it away). It checks for updates every few minutes.</p>
+    <button class="btn small" id="nkeep">${keepEl?'Turn keep-alive off':'Turn keep-alive on'}</button>`}
     ${pid?`<p class="muted" style="margin:12px 0 0;font-size:14px">Each of you needs to do this on your own phone.</p>`:''}`;
   if($('nperm')) $('nperm').onclick=async()=>{ try{ await Notification.requestPermission(); }catch(e){} registerPush(); renderNotif(); };
   if($('nkeep')) $('nkeep').onclick=toggleKeepAlive;
+  if($('ntest')) $('ntest').onclick=sendPushTest;
+  if($('nretry')) $('nretry').onclick=registerPush;
 }
 $('bell').onclick=()=>{ markSeen(); updateBell(); renderNotif(); $('notifmodal').classList.remove('hidden'); };
 $('notifclose').onclick=()=>$('notifmodal').classList.add('hidden');
