@@ -1,6 +1,6 @@
 import { P25C } from "./p25.js?v=13";
 import { mkRooms } from "./rooms.js?v=9";
-import { initMusic, openMusicModal, npLine, musicTick } from "./music.js?v=6";
+import { initMusic, openMusicModal, npLine, musicTick } from "./music.js?v=7";
 const {SK,HC,OC}=P25C; let C=null, sess=[], subCid=null, endOpen=false, endBrk=0, focus=0, pick='', pickK='study', tm=null;
 const LONG=['wolf','long','curly'], DEF={s:1,h:1,o:6,hs:'wolf'};
 const mins=ms=>Math.max(0,Math.round(ms/60000)), dur=m=>m>=60?`${Math.floor(m/60)}h ${m%60}m`:`${m}m`;
@@ -31,6 +31,14 @@ async function setSt(emoji,text,src,keep){ const cur=C.status(C.me().uid); await
 async function clearSt(){ const cur=C.status(C.me().uid); if(cur&&cur.src) await C.deleteDoc(sref()); }
 const stOf=u=>(C.couple().study&&C.couple().study[u])||{st:''};
 
+const AP=()=>!!(C&&C.apart&&C.apart());
+function applySolo(el){
+  if(!AP()) return;
+  ['[data-pp]','[data-ly]','[data-cp]','[data-ca]'].forEach(sel=>{ const n=el.querySelector(sel); const r=n&&n.closest('.row'); if(r) r.remove(); });
+  el.querySelectorAll('.card').forEach(c=>{ const b=c.querySelector('b'); if(b&&/^Our checklist/.test(b.textContent)) c.remove(); });
+  el.querySelectorAll('div[style*="grid-template-columns:1fr 1fr"]').forEach(g=>{ if(g.children.length===2&&g.children[0].tagName==='SPAN'&&g.children[1].tagName==='SPAN'){ g.children[1].remove(); g.style.gridTemplateColumns='1fr'; } });
+  const kv=el.querySelector('#kitvisit'); if(kv&&kv.parentElement) kv.parentElement.remove();
+}
 export function initStudy(c){ C=c; initMusic(c,upd,openTelegram); }
 
 function figure(a,mode,x,dir){
@@ -241,7 +249,7 @@ export function renderStudy(){
     el.querySelectorAll('[data-plc]').forEach(b=>b.onclick=()=>upd({[`pl.${my}`]:{c:b.dataset.plc,s:cur0}}));
     el.querySelectorAll('[data-lp]').forEach(b=>b.onclick=async()=>{ const id=b.dataset.lp, dt=C.todayStr(); await C.setDoc(C.doc(C.db,'couples',C.cid(),'logs',`prayer_${id}_${my}_${dt}`),{habitId:'prayer_'+id,uid:my,date:dt}); prPick=false; await endPray(); C.toast('Logged '+(PR.find(x=>x[0]===id)||[0,id])[1]+' ✓'); });
     const sk=el.querySelector('#prskip'); if(sk) sk.onclick=async()=>{ prPick=false; await endPray(); };
-    addNotes(el,'pray'); return; }
+    if(AP()) applySolo(el); else addNotes(el,'pray'); return; }
   let ctl;
   if(endOpen){ const el0=mins(Date.now()-me.since)-endBrk;
     ctl=`<b>How did it go?</b>${FOCUSK.includes(kOf(me))?`<div style="margin:8px 0">${[1,2,3,4,5].map(n=>`<button class="btn small ${focus===n?'':'ghost'}" data-f="${n}" style="margin-right:6px">${n}</button>`).join('')}<span class="muted" style="font-size:13px"> focus</span></div>`:'<div style="height:8px"></div>'}<textarea id="srnote" rows="2" placeholder="A few words…" style="width:100%"></textarea><div class="row" style="margin-top:8px;align-items:center;gap:8px"><span class="muted" style="font-size:13px">Minutes</span><input id="srmin" type="number" min="1" value="${Math.max(1,el0)}" style="width:90px"><button class="btn small" id="srsave">Save</button><button class="btn ghost small" id="srcancel">Back</button></div>`;
@@ -283,8 +291,8 @@ export function renderStudy(){
     if(cur===k){ await save({st:''}); await clearSt(); return; }
     const ns={st:'studying',k,sub:KI[k][2],since:Date.now(),brk:0}; await save(ns); await setSt(KI[k][0],what(ns),'workroom'); });
   { const sp=el.querySelector('#stpause'); if(sp) sp.onclick=()=>C.setSick&&C.setSick(true); }
-  addNotes(el,mode);
-  if(mode==='chill') addKit(el);
+  if(AP()) applySolo(el); else addNotes(el,mode);
+  if(mode==='chill'&&!AP()) addKit(el);
   on('#srbreak',async()=>{ await save({...me,st:'break',bs:Date.now()}); await setSt(...brkS(),'workroom',true); });
   on('#srjoin',async()=>{ await save({...me,st:'break',bs:Date.now()}); await setSt(...brkS(),'workroom',true); });
   on('#srback',async()=>{ if(acK(my)){ C.toast('Finish your prayer first'); return; } await save({...me,st:'studying',brk:(me.brk||0)+mins(Date.now()-me.bs)}); await setSt(KI[kOf(me)][0],what(me),'workroom',true); });
