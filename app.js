@@ -231,21 +231,47 @@ onAuthStateChanged(auth, async user => {
 });
 
 /* ---------- live data ---------- */
+function dataBanner(msg,kind){
+  let b=$('dataerr'); if(!b){ b=document.createElement('div'); b.id='dataerr'; b.setAttribute('role','alert');
+    b.style.cssText='position:fixed;left:10px;right:10px;top:10px;z-index:60;padding:12px 14px;border-radius:14px;background:#2a1517;color:#ffd6d6;border:1.5px solid #e5484d;font-size:14px;box-shadow:0 8px 24px rgba(0,0,0,.4)'; document.body.appendChild(b); }
+  b.innerHTML=`<b>${kind==='wait'?'Still loading…':'Can’t load your data'}</b><div style="margin-top:4px">${esc(msg)}</div><button class="btn small" style="margin-top:8px" id="dataretry">Try again</button>`;
+  $('dataretry').onclick=()=>location.reload();
+}
+function hideDataBanner(){ const b=$('dataerr'); if(b) b.remove(); }
+function dataErr(e){
+  const c=(e&&e.code)||'unknown', m={ 'resource-exhausted':'Firebase’s daily limit was reached. It resets around 1:30 pm India time, or a few minutes after billing is switched on.', 'permission-denied':'Firebase is refusing access. Sign out and in again; if it continues, the Firestore security rules need checking.', 'unavailable':'Can’t reach Firebase. Check your internet connection.', 'unauthenticated':'You’re signed out. Sign in again.' };
+  dataBanner((m[c]||'Something went wrong.')+' (code: '+c+')','err');
+}
+/* ---------- push notifications when the app is closed (needs the Cloud Function in /functions) ---------- */
+const VAPID_KEY='BIeK9KTFk55Xxytem9ldsi93J5m_R5CY7EcA5yYgKxsKjaMqSkCgC_zgrIudAvTMV4gJD2GE4e_33XC6KOn5NNY';  // paste the Web Push certificate key from Firebase console → Project settings → Cloud Messaging
+async function registerPush(){
+  try{
+    if(!VAPID_KEY||!me||!('Notification' in window)||Notification.permission!=='granted'||!('serviceWorker' in navigator)) return;
+    const {getMessaging,getToken,isSupported}=await import('https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging.js');
+    if(!(await isSupported())) return;
+    const reg=swReg||await navigator.serviceWorker.ready;
+    const token=await getToken(getMessaging(app),{vapidKey:VAPID_KEY,serviceWorkerRegistration:reg});
+    if(token&&localStorage.getItem('rr_fcm')!==token){ await updateDoc(doc(db,'users',me.uid),{fcmTokens:arrayUnion(token)}); localStorage.setItem('rr_fcm',token); }
+  }catch(e){}
+}
+let waitT=0;
 function start(){
+  clearTimeout(waitT); waitT=setTimeout(()=>{ if(!couple) dataBanner('Your data hasn’t arrived yet. Check your internet, or wait a moment and try again.','wait'); },12000);
   snapSig='';
   alertKeys=null; funLoaded=false;
   show('app');
   const cid = profile.coupleId;
   const base = doc(db,'couples',cid);
   const cutoff = lastDays(70)[0];
-  unsubs.push(onSnapshot(base, s => { couple = s.data(); couple && couple.id===undefined && (couple.id=cid); checkAlerts(); snapRender(); runPending(); if(!$('nickmodal').classList.contains('hidden')&&!isTyping()) renderNicks(); if(!$('notifmodal').classList.contains('hidden')) renderNotif(); }));
-  unsubs.push(onSnapshot(collection(base,'habits'), s => { habits = s.docs.map(d=>({id:d.id,...d.data()})); snapRender(); }));
-  unsubs.push(onSnapshot(collection(base,'fun'), s => { fun = s.docs.map(d=>({id:d.id,...d.data()})); funLoaded=true; lastLive=Date.now(); try{ planLive(); }catch(e){} checkAlerts(); snapRender(); runPending(); }));
-  unsubs.push(onSnapshot(collection(base,'goals'), s => { goals = s.docs.map(d=>({id:d.id,...d.data()})); snapRender(); }));
+  unsubs.push(onSnapshot(base, s => { hideDataBanner(); clearTimeout(waitT); couple = s.data(); couple && couple.id===undefined && (couple.id=cid); checkAlerts(); snapRender(); runPending(); if(!$('nickmodal').classList.contains('hidden')&&!isTyping()) renderNicks(); if(!$('notifmodal').classList.contains('hidden')) renderNotif(); }, dataErr));
+  unsubs.push(onSnapshot(collection(base,'habits'), s => { habits = s.docs.map(d=>({id:d.id,...d.data()})); snapRender(); }, dataErr));
+  unsubs.push(onSnapshot(collection(base,'fun'), s => { fun = s.docs.map(d=>({id:d.id,...d.data()})); funLoaded=true; lastLive=Date.now(); try{ planLive(); }catch(e){} checkAlerts(); snapRender(); runPending(); }, dataErr));
+  unsubs.push(onSnapshot(collection(base,'goals'), s => { goals = s.docs.map(d=>({id:d.id,...d.data()})); snapRender(); }, dataErr));
   unsubs.push(onSnapshot(query(collection(base,'logs'), where('date','>=',cutoff)), s => {
     logs = new Map(s.docs.map(d=>[d.id, d.data()])); snapRender();
-  }));
+  }, dataErr));
   $('codeInfo').textContent = 'Partner code: ' + cid;
+  registerPush();
 }
 /* ---------- app icon shortcuts: long-press the icon to set status or mood ---------- */
 function leaveAfterShortcut(){ setTimeout(()=>{ try{ window.close(); }catch(e){} },1100); }
@@ -943,7 +969,7 @@ function renderNotif(){
     <p class="muted" style="margin:4px 0 8px">Turn this on and leave the app in the background (don’t swipe it away). It checks for updates every few minutes.</p>
     <button class="btn small" id="nkeep">${keepEl?'Turn keep-alive off':'Turn keep-alive on'}</button>
     ${pid?`<p class="muted" style="margin:12px 0 0;font-size:14px">Each of you needs to do this on your own phone.</p>`:''}`;
-  if($('nperm')) $('nperm').onclick=async()=>{ try{ await Notification.requestPermission(); }catch(e){} renderNotif(); };
+  if($('nperm')) $('nperm').onclick=async()=>{ try{ await Notification.requestPermission(); }catch(e){} registerPush(); renderNotif(); };
   if($('nkeep')) $('nkeep').onclick=toggleKeepAlive;
 }
 $('bell').onclick=()=>{ markSeen(); updateBell(); renderNotif(); $('notifmodal').classList.remove('hidden'); };

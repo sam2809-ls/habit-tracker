@@ -1,5 +1,5 @@
 /* Road to Ready service worker: notifications on mobile Chrome + offline loading */
-const CACHE = 'rtr-v8';
+const CACHE = 'rtr-v10';
 const CORE = ['./', 'index.html', 'styles.css', 'app.js', 'p25.js', 'study.js', 'rooms.js', 'music.js',
   'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'];
 /* only these outside hosts are cached: Firebase scripts (versioned URLs) and fonts. Firestore/Auth calls are never touched. */
@@ -52,4 +52,16 @@ self.addEventListener('notificationclick', e => {
       list.length ? list[0].focus() : clients.openWindow('./')
     )
   );
+});
+
+/* push from the Cloud Function while the app is closed or in the background */
+self.addEventListener('push', e => {
+  let j = {}; try { j = e.data ? e.data.json() : {}; } catch (x) {}
+  const d = j.data || j.notification || j;
+  e.waitUntil(clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
+    if (list.some(c => c.visibilityState === 'visible')) return; // app is open on screen, no need to pop up
+    return self.registration.showNotification(d.title || 'Road to Ready', {
+      body: d.body || '', icon: 'icon-192.png', badge: 'icon-192.png', tag: d.tag || 'status', renotify: true
+    });
+  }));
 });
