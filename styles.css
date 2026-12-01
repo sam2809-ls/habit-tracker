@@ -404,3 +404,8 @@ body.in25 #diarybtn{display:none}
 
 /* today side strip */
 #tedge{background:var(--gold);color:#1b1405;top:56%}
+
+/* personal mode: couple features switched off */
+.grid2>:only-child{grid-column:1/-1}
+body.solo #kitbtn,body.solo #sbub,body.solo #sspk,body.solo #spnl,
+body.solo .rl[data-tab="fun"],body.solo .rl[data-tab="jar"]{display:none!important}

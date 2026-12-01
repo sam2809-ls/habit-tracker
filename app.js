@@ -49,7 +49,9 @@ document.addEventListener('click',e=>{ const b=e.target.closest&&e.target.closes
 const lastDays = (n, offset=0) => { const out=[]; for(let i=n-1+offset;i>=offset;i--){ const d=new Date(); d.setDate(d.getDate()-i); out.push(fmt(d)); } return out; };
 
 /* ---------- scoring ---------- */
-const partnerId = () => couple.members.find(u => u !== me.uid) || null;
+const isApart = () => !!(couple && couple.apart);
+const partnerId = () => isApart() ? null : (couple.members.find(u => u !== me.uid) || null);
+const memberIds = () => isApart() ? [me.uid] : couple.members;
 const storedNicks = uid => { const a=couple.nicksFor&&couple.nicksFor[uid]; if(Array.isArray(a)) return a; const o=couple.nicks&&couple.nicks[uid]; return o?[o]:[]; };
 const nickList = uid => { const a=storedNicks(uid); return a.length?a:[nameOf(uid)]; };
 const nickOf = (uid,i=0) => { const l=nickList(uid); return l[((i%l.length)+l.length)%l.length]; };
@@ -89,7 +91,7 @@ function streak(uid){
 const goalProgress = g => {
   const t = Math.max(1, g.target||1);
   if(g.mode==='each' && couple){
-    const v = couple.members.map(u => Math.min(1, ((g.counts||{})[u]||0)/t));
+    const v = memberIds().map(u => Math.min(1, ((g.counts||{})[u]||0)/t));
     return v.reduce((a,b)=>a+b,0)/v.length;
   }
   return Math.min(1, (g.current||0)/t);
@@ -117,7 +119,7 @@ const goalsScore=()=>goals.length ? goals.reduce((a,g)=>a+goalProgress(g),0)/goa
 function readiness(){
   let sum=0, wsum=0;
   for(const [key,,w] of COMPS){
-    const v=avg(couple.members.map(u=>compScore(u,key)));
+    const v=avg(memberIds().map(u=>compScore(u,key)));
     if(v!==null){ sum+=v*w; wsum+=w; }
   }
   const g=goalsScore(); if(g!==null){ sum+=g*20; wsum+=20; }
@@ -215,6 +217,38 @@ $('join').onclick = async () => {
     await updateDoc(doc(db,'users',me.uid), { coupleId: code });
     profile.coupleId = code; start();
   }catch(e){ $('pairerr').textContent='Could not join: ' + e.code; }
+};
+
+/* ---------- ending the shared space: personal mode ---------- */
+function updateApartMenu(){
+  const a=isApart(), mine=a&&couple.apart.by===me.uid;
+  const set=(id,show)=>{ const e=$(id); if(e) e.classList.toggle('hidden',!show); };
+  set('breakup',!a); set('regroup',mine); set('editnick',!a);
+  const ci=$('codeInfo'); if(ci) ci.classList.toggle('hidden',a);
+}
+$('breakup').onclick=()=>$('apartmodal').classList.remove('hidden');
+$('apartno').onclick=()=>$('apartmodal').classList.add('hidden');
+$('apartmodal').onclick=e=>{ if(e.target===$('apartmodal')) $('apartmodal').classList.add('hidden'); };
+$('apartyes').onclick=async()=>{
+  const b=$('apartyes'); b.disabled=true;
+  try{
+    await updateDoc(cref(),{apart:{by:me.uid,at:Date.now()}});
+    try{ await deleteDoc(doc(cref(),'fun',`char_${me.uid}`)); }catch(e){}
+    $('apartmodal').classList.add('hidden');
+    toast('Personal mode is on 🌿 Everything of yours is still here.');
+  }catch(e){ toast('Couldn’t switch right now. Check your connection and try again.'); }
+  b.disabled=false;
+};
+$('regroup').onclick=async()=>{
+  if(!confirm('Turn the couple features back on for both of you?')) return;
+  try{ await updateDoc(cref(),{apart:null}); toast('Couple features are back on 💗'); }catch(e){ toast('Couldn’t switch right now.'); }
+};
+document.addEventListener('click',e=>{ if(e.target&&e.target.id==='apartok'&&couple&&me){ try{ localStorage.setItem('rr_apart_seen_'+me.uid+'_'+((couple.apart&&couple.apart.at)||0),'1'); }catch(x){} render(); } });
+$('solocreate').onclick = async () => {
+  const code = randCode();
+  await setDoc(doc(db,'couples',code), { members:[me.uid], names:{[me.uid]:profile.name}, createdAt:serverTimestamp(), apart:{by:me.uid,at:Date.now()} });
+  await updateDoc(doc(db,'users',me.uid), { coupleId: code });
+  profile.coupleId = code; start();
 };
 
 onAuthStateChanged(auth, async user => {
@@ -414,7 +448,8 @@ function statsCard(uid,color,pre,list,extra){
     <div class="heat" style="grid-template-columns:repeat(7,1fr)">${strip}</div></div>`;
 }
 function bindTicks(el){ el.querySelectorAll('[data-l]').forEach(b=>b.onclick=()=>{ const [pre,id]=b.dataset.l.split('|'); toggleLog(pre,id); }); }
-const waitingCard='<div class="card muted">Your partner’s stats will show here once they join.</div>';
+const waitingCardHTML='<div class="card muted">Your partner’s stats will show here once they join.</div>';
+const waitingCardFn=()=>isApart()?'':waitingCardHTML;
 
 function renderPray(pid){
   const host=$('prlog'); if(!host) return;
@@ -427,7 +462,7 @@ function renderPray(pid){
       ${togetherRows('prayer_',NAFL,pid,'🥰')}
     </div>
     <div class="grid2" style="margin-top:14px">${statsCard(me.uid,'var(--me)','prayer_',PRAYERS,taha(me.uid))}
-      ${pid?statsCard(pid,'var(--you)','prayer_',PRAYERS,taha(pid)):waitingCard}</div>
+      ${pid?statsCard(pid,'var(--you)','prayer_',PRAYERS,taha(pid)):waitingCardFn()}</div>
     <button class="btn ghost" id="qopen" style="margin-top:14px;width:100%">📖 Open Quran &amp; duas</button>
     <p class="muted" style="margin-top:12px">Prayers and Quran count toward your readiness bar, and they fill your characters’ world with light, or let the darkness in when you miss them.</p>`;
   bindTicks(host);
@@ -468,7 +503,7 @@ function renderMeals(pid){
       ${togetherRows('tea_',TEA,pid,'😊')}
     </div>
     <div class="grid2" style="margin-top:14px">${statsCard(me.uid,'var(--me)','meal_',MEALS,teaStat(me.uid))}
-      ${pid?statsCard(pid,'var(--you)','meal_',MEALS,teaStat(pid)):waitingCard}</div>`;
+      ${pid?statsCard(pid,'var(--you)','meal_',MEALS,teaStat(pid)):waitingCardFn()}</div>`;
   bindTicks($('v-meals'));
   $('v-meals').querySelectorAll('[data-wat]').forEach(b=>b.onclick=()=>setWater(waterCount(me.uid,todayStr())+Number(b.dataset.wat)));
 }
@@ -579,7 +614,7 @@ function renderSleep(pid){
         <span style="text-align:center;color:var(--you)"><b>${theirs?theirs.hours+'h':'–'}</b></span>${face}</div>
       <div class="trow thead" style="grid-template-columns:1fr 90px 90px 44px;border-top:0"><span></span><span>${esc(nameOf(me.uid))}</span><span>${pid?esc(nameOf(pid)):'Partner'}</span><span></span></div>
     </div>
-    <div class="grid2" style="margin-top:14px">${sleepCard(me.uid,'var(--me)')}${pid?sleepCard(pid,'var(--you)'):waitingCard}</div>
+    <div class="grid2" style="margin-top:14px">${sleepCard(me.uid,'var(--me)')}${pid?sleepCard(pid,'var(--you)'):waitingCardFn()}</div>
     <div class="grid2" style="margin-top:14px">${sleepInsights(me.uid,'var(--me)')}${pid?sleepInsights(pid,'var(--you)'):''}</div>`;
   $('ss').onclick=()=>saveSleep($('sb').value,$('sw').value);
   if($('sc')) $('sc').onclick=clearSleep;
@@ -1127,7 +1162,7 @@ function renderQuran(pid){
       ${mine&&quranEntries(mine).length>1?`<p class="muted" style="margin:8px 0 0;font-size:14px">Total today: <b>${mine.ayahs||0} ayahs</b></p>`:''}
       ${pid?`<div class="find" style="border-left:4px solid var(--you)"><b>${esc(nameOf(pid))}</b> ${theirs?`read: ${quranEntries(theirs).map(e=>esc(e.what)+qTag(e)).join(' · ')}`:'<span class="muted">hasn’t logged yet</span>'}</div>`:''}
     </div>
-    <div class="grid2" style="margin-top:14px">${quranCard(me.uid,'var(--me)')}${pid?quranCard(pid,'var(--you)'):waitingCard}</div>
+    <div class="grid2" style="margin-top:14px">${quranCard(me.uid,'var(--me)')}${pid?quranCard(pid,'var(--you)'):waitingCardFn()}</div>
     <div class="card" style="margin-top:14px"><h3>Our duas</h3>
       <p class="muted" style="margin:4px 0 0">Save duas you want to make for each other and for your future together.</p>
       <div style="display:grid;gap:8px;margin-top:10px">
@@ -2021,7 +2056,7 @@ function careDone(uid,key,d){
   return careHabits(uid,key).some(h=>h.start<=d&&logs.has(logKey(h.id,uid,d)));
 }
 function petLive(d){
-  const mem=couple.members; let pts=0;
+  const mem=memberIds(); let pts=0;
   for(const [k] of CARE_ALL){
     const n=mem.filter(u=>careDone(u,k,d)).length;
     pts+= mem.length===1 ? n*2 : n;
@@ -2098,7 +2133,7 @@ function dimDay(dim,uid,d,S){
 }
 /* recent days count most (each older day counts 18% less), so one bad day dents a little and a long streak of bad days sinks it */
 function dimHealth(dim,S,prior){
-  const days=lastDays(HDAYS+1).reverse(), vals=days.map(d=>avg(couple.members.map(u=>dimDay(dim,u,d,S))));
+  const days=lastDays(HDAYS+1).reverse(), vals=days.map(d=>avg(memberIds().map(u=>dimDay(dim,u,d,S))));
   if(prior!==undefined) for(let i=1;i<vals.length;i++) if(vals[i]===null) vals[i]=prior;
   let ws=0, wt=0;
   for(let i=1;i<vals.length;i++) if(vals[i]!==null){ const w=Math.pow(DECAY,i); ws+=vals[i]*w; wt+=w; }
@@ -2124,7 +2159,7 @@ function ensureKittenStart(){
 const HW={habits:30,food:20,sleep:15,spirit:20,goals:15};
 const HLAB={habits:'Habits',food:'Meals',sleep:'Sleep',spirit:'Spirit',goals:'Goals'};
 function kittyHealth(){
-  const S={}; for(const u of couple.members) S[u]=trackStarts(u); S.start=kittenStart();
+  const S={}; for(const u of memberIds()) S[u]=trackStarts(u); S.start=kittenStart();
   const c={}; for(const k of ['habits','food','sleep','spirit']) c[k]=dimHealth(k,S,k==='spirit'?0.8:undefined);
   c.goals=goalHealth();
   let s=0, w=0; for(const k in HW) if(c[k]!==null){ s+=c[k]*HW[k]; w+=HW[k]; }
@@ -2226,7 +2261,7 @@ function renderKitten(pid){
   const rows=Object.keys(HLAB).map(k=>{ const v=H.c[k];
     return `<div class="bar" style="grid-template-columns:70px 1fr 44px"><span>${HLAB[k]}</span><span class="b"><i style="width:${v===null?0:Math.round(v*100)}%;background:${v===null?'var(--line)':hColor(v)}"></i></span><small class="muted">${pct(v)}</small></div>`; }).join('');
   const chips=Object.keys(CARE_DEFAULTS).map(k=>{
-    const lacking=couple.members.filter(u=>!careHabits(u,k).length);
+    const lacking=memberIds().filter(u=>!careHabits(u,k).length);
     if(!lacking.length) return '';
     return `<button class="chip" data-addcare="${k}">+ ${esc(CARE_DEFAULTS[k][0])} habit for ${lacking.map(u=>esc(nameOf(u))).join(' &amp; ')}</button>`;
   }).join('');
@@ -2264,7 +2299,7 @@ function renderKitten(pid){
   el.querySelector('.kit').onclick=()=>{ const a=POKE[hTier(H.v)]; pokeMsg=a[Math.floor(Math.random()*a.length)]; renderKitten(pid); const k=$('v-kitten').querySelector('.kit'); if(k) k.classList.add('cheer'); };
   el.querySelectorAll('[data-care]').forEach(b=>b.onclick=()=>toggleCare(b.dataset.care));
   el.querySelectorAll('[data-addcare]').forEach(b=>b.onclick=()=>{
-    const k=b.dataset.addcare, def=CARE_DEFAULTS[k], mem=couple.members;
+    const k=b.dataset.addcare, def=CARE_DEFAULTS[k], mem=memberIds();
     const lacking=mem.filter(u=>!careHabits(u,k).length);
     const owner= lacking.length===mem.length ? (mem.length>1?'both':me.uid) : lacking[0];
     addHabit(def[0],def[1],def[2],owner); toast('Habit added');
@@ -2607,7 +2642,7 @@ let quranRead=null;
 const prayRoom=()=>tab==='study'&&studyMode()==='pray';
 const applyQ=()=>{ const on=prayRoom()&&qopen; $('v-quran').classList.toggle('open',on); $('qbg').classList.toggle('hidden',!on); $('qedge').classList.toggle('hidden',!prayRoom()||on); };
 const setQ=o=>{ qopen=o; if(!o) quranRead=null; applyQ(); if(o) setTimeout(()=>{ const c=$(quranRead!=null?'qw':'qclose'); c&&c.focus(); },380); };
-const goTab=t=>{ if(t==='pray'){ openStudy('pray'); return; } if(t==='p25' && tab!=='p25') prevTab=tab; tab=t; qopen=false; setRail(false); window.scrollTo({top:0}); render(); };
+const goTab=t=>{ if(isApart()&&(t==='fun'||t==='jar')) t='dash'; if(t==='pray'){ openStudy('pray'); return; } if(t==='p25' && tab!=='p25') prevTab=tab; tab=t; qopen=false; setRail(false); window.scrollTo({top:0}); render(); };
 document.querySelectorAll('.tab').forEach(b => b.onclick = () => goTab(b.dataset.tab));
 const openPlanAt=(tabName,ds)=>{ planTab=tabName; if(ds) schShow(ds); else schDay=''; renderPlan(); $('planmodal').classList.remove('hidden'); document.body.style.overflow='hidden'; $('planmodal').scrollTop=0; };
 $('diarybtn').onclick=()=>openPlanAt('diary','');
@@ -2663,7 +2698,7 @@ function updateBadge(){
     return `<button class="dcard${mine?' me':''}" data-u="${esc(u)}" aria-label="Open ${nm}’s avatar, level ${sm.lv}, ${v.sk||0} day streak" title="${nm} · Lv ${sm.lv} · ${esc(sm.title)}"><span class="dface">${v.svg}<span class="dstk">🔥${v.sk||0}</span></span></button>`;
   };
   const mine=p25Summary(true), th=pid&&fun.find(f=>f.kind==='char'&&f.uid===pid);
-  d.innerHTML=card(mine,me.uid,true)+(pid?card(th||null,pid,false):`<div class="dcard empty" title="Your partner will show here once they join" aria-label="Partner will show here once they join">?</div>`);
+  d.innerHTML=card(mine,me.uid,true)+(pid?card(th||null,pid,false):isApart()?'':`<div class="dcard empty" title="Your partner will show here once they join" aria-label="Partner will show here once they join">?</div>`);
   if(!$('avmodal').classList.contains('hidden')) renderAv();
 }
 function updateNav(){
@@ -2699,12 +2734,16 @@ function render(){
   if(!couple || !me) return;
   const ae=document.activeElement;
   if(isTyping()){ pendingRender=true; return; }
+  document.body.classList.toggle('solo',isApart());
+  if(isApart()&&(tab==='fun'||tab==='jar')) tab='dash';
+  { const tg=$('tge'); if(tg) tg.textContent=isApart()?'🌿':'💞'; }
+  updateApartMenu();
   updateNav(); updateSickMenu();
   ['p25','dash','habits','goals','problems','pray','meals','sleep','fun','jar','study'].forEach(k => $('v-'+k).classList.toggle('hidden', k!==tab));
   const pid = partnerId();
   updateBell();
   { const hr=new Date().getHours(); $('today').textContent = (hr<5?'🌙':hr<12?'☀️':hr<18?'🌤️':'🌙')+' '+new Date().toLocaleDateString(undefined,{weekday:'long',day:'numeric',month:'long',year:'numeric'}); }
-  $('title').textContent = pid ? `${nameOf(me.uid)} & ${nameOf(pid)}` : 'Our road to ready';
+  $('title').textContent = pid ? `${nameOf(me.uid)} & ${nameOf(pid)}` : isApart() ? 'My road to ready' : 'Our road to ready';
   renderP25();
   if(tab==='p25'){ const w=p25Week(); $('title').textContent='Who I’m becoming'; $('today').textContent=`Week ${w.n} of ${w.total} · ${w.left} left`; }
   if(tab==='dash'){ const dr=draftsOf($('planbox')); renderDash(pid); renderPlanBox(); restoreDrafts($('planbox'),dr); }
@@ -2722,7 +2761,7 @@ function render(){
   applyQ();
   renderKitBox();
   renderMoodChip(); renderPlanChip();
-  try{ renderBubble(); }catch(e){ console.warn(e); }
+  if(!isApart()){ try{ renderBubble(); }catch(e){ console.warn(e); } }
   if(!$('moodmodal').classList.contains('hidden')&&MS.v==='home') renderMood();
   updateBadge();
   try{ checkCelebrations(); }catch(e){ console.warn(e); }
@@ -2834,7 +2873,9 @@ function renderDash(pid){
     labels += `<span>${w===0?'now':'-'+w+'w'}</span>`;
   }
 
-  const waiting = pid ? '' : `<div class="card" style="margin-bottom:14px">Share your code <b>${esc(profile.coupleId)}</b> with your partner so they can join.</div>`;
+  const apartKey='rr_apart_seen_'+me.uid+'_'+((couple.apart&&couple.apart.at)||0);
+  let apartSeen=false; try{ apartSeen=!!localStorage.getItem(apartKey); }catch(e){}
+  const waiting = isApart() ? (apartSeen?'':`<div class="card" style="margin-bottom:14px"><b>Personal mode is on 🌿</b><p class="muted" style="margin:6px 0 10px">The shared space has ended. Everything you tracked is still here, and the couple features are switched off.</p><button class="btn small ghost" id="apartok">Got it</button></div>`) : pid ? '' : `<div class="card" style="margin-bottom:14px">Share your code <b>${esc(profile.coupleId)}</b> with your partner so they can join.</div>`;
 
   $('v-dash').innerHTML = `
     ${waiting}
@@ -2843,14 +2884,14 @@ function renderDash(pid){
     ${sickCardHTML(pid)}
     <section class="card road" aria-label="Getting ready for marriage progress">
       <div class="row" style="justify-content:space-between;align-items:flex-end">
-        <h2>Getting ready for marriage</h2>
+        <h2>${isApart()?'My road to ready':'Getting ready for marriage'}</h2>
         <div class="pct">${r}%</div>
       </div>
       <p class="muted" style="margin:6px 0 0">Built from your habits, prayers and Quran, meals and tea, sleep, and your shared goals. Every steady day adds a little.</p>
       <div class="track" role="progressbar" aria-valuenow="${r}" aria-valuemin="0" aria-valuemax="100">
         <div class="fill" style="width:${r}%"></div>
         ${marks}
-        <div class="heart" style="left:${Math.max(2,Math.min(98,r))}%">💞</div>
+        <div class="heart" style="left:${Math.max(2,Math.min(98,r))}%">${isApart()?'🌱':'💞'}</div>
       </div>
     </section>
     ${pid ? `<div class="card together"><span class="big">${togetherStreak()}</span>
@@ -2858,11 +2899,11 @@ function renderDash(pid){
         (dayScore(me.uid,todayStr())===1 && dayScore(pid,todayStr())===1) ? 'You both finished everything today 💞' : 'Counts days when you both finish at least 60% of your habits'}</div></div></div>` : ''}
     <div class="grid2" style="margin-top:0">
       ${personPanel(me.uid,'var(--me)')}
-      ${pid ? personPanel(pid,'var(--you)') : '<div class="card muted">Your partner’s dashboard will show up here once they join.</div>'}
+      ${pid ? personPanel(pid,'var(--you)') : isApart() ? '' : '<div class="card muted">Your partner’s dashboard will show up here once they join.</div>'}
     </div>
     <div class="card" style="margin-top:14px"><h3>What counts toward ready</h3>
       <p class="muted" style="margin:4px 0 8px;font-size:14px">Last 30 days · ${esc(nameOf(me.uid))} on top, ${pid?esc(nameOf(pid)):'partner'} below</p>
-      <div class="bars">${[...COMPS.map(([k,l,w])=>[k,l,w]),['goals','Shared goals',20]].map(([k,l,w])=>{
+      <div class="bars">${[...COMPS.map(([k,l,w])=>[k,l,w]),['goals',isApart()?'Goals':'Shared goals',20]].map(([k,l,w])=>{
         const bar=(u,col)=>{ if(!u) return '<span class="b"></span>';
           const v = k==='goals' ? goalsScore() : compScore(u,k);
           return `<span class="b" title="${esc(nameOf(u))}: ${pct(v)}"><i style="width:${v===null?0:Math.round(v*100)}%;background:${col}"></i></span>`; };
@@ -3012,7 +3053,7 @@ function renderGoals(){
   });
 }
 
-initP25({db,doc,getDoc,updateDoc,me:()=>me,habits:()=>hOf(me.uid),logs:()=>logs,goals:()=>goals,logKey,lastDays,todayStr,fmt,esc,toggle,bumpGoal,badge:updateBadge,prayers:d=>prayN(me.uid,d),ready:()=>couple?readiness():0,shareChar:sm=>{ if(!profile||!profile.coupleId||!me) return; const r=doc(cref(),'fun',`char_${me.uid}`); return sm ? setDoc(r,{kind:'char',uid:me.uid,...sm,at:Date.now()}) : deleteDoc(r); }});
+initP25({db,doc,getDoc,updateDoc,me:()=>me,habits:()=>hOf(me.uid),logs:()=>logs,goals:()=>goals,logKey,lastDays,todayStr,fmt,esc,toggle,bumpGoal,badge:updateBadge,prayers:d=>prayN(me.uid,d),ready:()=>couple?readiness():0,shareChar:sm=>{ if(!profile||!profile.coupleId||!me||(sm&&isApart())) return; const r=doc(cref(),'fun',`char_${me.uid}`); return sm ? setDoc(r,{kind:'char',uid:me.uid,...sm,at:Date.now()}) : deleteDoc(r); }});
 initStudy({energyOf:energyNow,ENL:()=>ENL,openEnergy,huntHTML:p=>{ const [cname,chex]=colourOfDay(); return colourTodayHTML(p,cname,chex)+colourStatsHTML(p)+colourHistoryHTML(p)+colourCollageHTML(); }, huntBind:()=>{ bindColour(colourOfDay()[0]); loadPhotos(); }, isSick:()=>isSick(me.uid,todayStr()),setSick:on=>setSick(todayStr(),on),openQuran:m=>{ quranRead=m; setQ(true); render(); },db,doc,setDoc,updateDoc,deleteDoc,collection,onSnapshot,status:u=>statusOf(u),todayStr,logged:id=>has('prayer_',id,me.uid,todayStr()),toast,me:()=>me,couple:()=>couple,cid:()=>profile&&profile.coupleId,pid:partnerId,nameOf,av:u=>avSm[u]&&avSm[u].av,esc,$,render,goTab,tab:()=>tab});
 setInterval(()=>{ if(couple&&me&&!document.hidden) render(); },60000);
   { const orig=renderKitBox;

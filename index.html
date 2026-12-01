@@ -15,7 +15,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=DM+Sans:wght@400;500;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=5">
+<link rel="stylesheet" href="styles.css?v=6">
 </head>
 <body>
 <div class="wrap">
@@ -42,6 +42,8 @@
     <p class="muted" style="margin:6px 0 0">Already have a code?</p>
     <input id="code" placeholder="Enter code" style="text-transform:uppercase">
     <button class="btn ghost" id="join">Join with code</button>
+    <p class="muted" style="margin:10px 0 0">Not using it as a couple?</p>
+    <button class="btn ghost" id="solocreate">Use it just for me 🌿</button>
     <p id="pairerr" class="muted" role="alert"></p>
     <button class="btn ghost small" id="signout2">Sign out</button>
   </section>
@@ -68,6 +70,8 @@
             <button id="bkrest">Restore from a backup</button>
             <input type="file" id="bkfile" accept=".json,application/json" hidden>
             <div id="sickmenu" style="display:contents"></div>
+            <button id="breakup">💔 End our shared space</button>
+            <button id="regroup" class="hidden">Turn couple features back on</button>
             <button id="signout">Sign out</button>
           </div>
         </div>
@@ -122,6 +126,18 @@
   </main>
 </div>
 
+<div id="apartmodal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="aparth">
+  <div class="card">
+    <h3 id="aparth">Switch to personal mode?</h3>
+    <p class="muted" style="margin:6px 0 8px">This ends the shared space for both of you. The app keeps working for each of you on your own.</p>
+    <ul class="muted" style="margin:0 0 8px;padding-left:20px">
+      <li>Your habits, prayers, meals, sleep, goals and avatar all stay.</li>
+      <li>No partner dashboard, shared updates, nudges, love jar, fun together, kitten or heart bubble.</li>
+      <li>You can turn couple features back on later from the ☰ menu.</li>
+    </ul>
+    <div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn ghost small" id="apartno">Cancel</button><button class="btn small" id="apartyes">Switch to personal mode</button></div>
+  </div>
+</div>
 <div id="notifmodal" class="modal hidden" role="dialog" aria-modal="true" aria-label="Updates and notifications">
   <div class="card"><div id="notifbody"></div>
     <div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn ghost small" id="notifclose">Done</button></div></div>
@@ -145,6 +161,6 @@
   <div class="card"><div id="v-kitten"></div>
     <div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn ghost small" id="kitclose">Close</button></div></div>
 </div>
-<script type="module" src="app.js?v=17"></script>
+<script type="module" src="app.js?v=18"></script>
 </body>
 </html>
