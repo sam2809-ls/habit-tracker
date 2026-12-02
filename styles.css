@@ -420,3 +420,5 @@ body.solo .rl[data-tab="fun"],body.solo .rl[data-tab="jar"]{display:none!importa
 .duoq{gap:4px}
 #planbtn{position:relative}
 #planbtn .pbub{position:absolute;top:-7px;right:-5px;min-width:17px;height:17px;padding:0 4px;font-size:11px;line-height:17px;margin:0;text-align:center}
+
+.mlbar{height:8px;border-radius:99px;background:var(--line);overflow:hidden}.mlbar i{display:block;height:100%;background:var(--gold);border-radius:99px;transition:width .3s}

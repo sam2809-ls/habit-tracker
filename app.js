@@ -15,7 +15,7 @@ import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, createUserWith
   from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { getFirestore, initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, getDoc, setDoc, updateDoc, deleteDoc, addDoc, collection, query, where,
   onSnapshot, arrayUnion, serverTimestamp, getDocs } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { initP25, renderP25, p25Progress, p25Week, p25Summary, p25View, p25Look } from "./p25.js?v=15";
+import { initP25, renderP25, p25Progress, p25Week, p25Summary, p25View, p25Look, p25Tasks, p25Toggle } from "./p25.js?v=16";
 import { initStudy, renderStudy, stopStudyAmb, renderBubble, openStudy, studyMode } from "./study.js?v=34";
 
 const app = initializeApp(firebaseConfig);
@@ -44,16 +44,86 @@ const todayStr = () => fmt(new Date());
 const sickKey=d=>String(d).replace(/-/g,'');
 const isSick=(uid,d)=>{ const s=couple&&couple.sick, k=s&&s[sickKey(d)]; return !!(k&&k[uid]); };
 const yesterdayStr=()=>{ const t=new Date(); t.setDate(t.getDate()-1); return fmt(t); };
-/* ---------- period mode: prayers aren't expected, streaks and scores skip those days ---------- */
+/* ---------- period mode: prayers aren't expected, streaks and scores skip those days.
+   The ranges live on the shared couple doc, so your partner sees them too (card on Home, Juju, care taps). ---------- */
 const periodRanges=uid=>((couple&&couple.pr&&couple.pr[uid])||[]);
 const isPeriod=(uid,d)=>periodRanges(uid).some(r=>d>=r.f&&(!r.t||d<=r.t));
+const PER={open:false,f:'',t:''};
+const dayGap=(a,b)=>Math.round((new Date(b+'T12:00')-new Date(a+'T12:00'))/864e5);
+function mergeRanges(R){
+  const S=R.filter(r=>r&&r.f).map(r=>({f:r.f,t:r.t||null})).sort((a,b)=>a.f<b.f?-1:a.f>b.f?1:0), out=[];
+  for(const r of S){ const l=out[out.length-1];
+    if(l&&(!l.t||r.f<=l.t)){ if(!l.t||!r.t) l.t=null; else if(r.t>l.t) l.t=r.t; } else out.push({...r}); }
+  return out;
+}
+async function savePeriods(R){ await updateDoc(doc(db,'couples',profile.coupleId),{[`pr.${me.uid}`]:mergeRanges(R).slice(-24)}); }
 async function setPeriod(mode){
   const R=periodRanges(me.uid).map(r=>({...r})), open=R.findIndex(r=>!r.t), td=todayStr(), y=yesterdayStr();
   if(mode==='end'){ if(open<0) return; if(y<R[open].f) R.splice(open,1); else R[open].t=y; toast('Welcome back 🤍 Prayers count again from today.'); }
   else { if(open>=0) return; R.push({f:mode==='yday'?y:td,t:null}); toast('Period mode on 🌸 No prayers are expected and your streaks are safe.'); }
-  await updateDoc(doc(db,'couples',profile.coupleId),{[`pr.${me.uid}`]:R.slice(-24)});
+  await savePeriods(R);
 }
-document.addEventListener('click',e=>{ const b=e.target.closest&&e.target.closest('[data-per]'); if(b&&me&&profile&&couple) setPeriod(b.dataset.per); });
+async function addPeriodDates(){
+  const td=todayStr(); let f=PER.f, t=PER.t;
+  if(!f){ toast('Pick the day it started'); return; }
+  if(f>td){ toast('That date is in the future'); return; }
+  if(t&&t<f){ toast('The end can’t be before the start'); return; }
+  if(t&&t>td) t=td;
+  if(!t&&f<yesterdayStr()){ toast('Add the day it ended too'); return; }
+  await savePeriods([...periodRanges(me.uid),{f,t:t||null}]);
+  PER.f=''; PER.t=''; toast('Saved 🌸'+(partnerId()?` ${nameOf(partnerId())} can see it too`:'')); render();
+}
+function periodStats(uid){
+  const R=periodRanges(uid).slice().sort((a,b)=>a.f<b.f?-1:1), gaps=[];
+  for(let i=1;i<R.length;i++){ const g=dayGap(R[i-1].f,R[i].f); if(g>=15&&g<=60) gaps.push(g); }
+  const g6=gaps.slice(-6), cyc=g6.length?Math.round(g6.reduce((x,y)=>x+y,0)/g6.length):0;
+  const L=R.filter(r=>r.t).map(r=>dayGap(r.f,r.t)+1).filter(n=>n>=1&&n<=12).slice(-6), len=L.length?Math.round(L.reduce((x,y)=>x+y,0)/L.length):0;
+  const last=R.length?R[R.length-1].f:'', next=(cyc&&last)?pdate(last,cyc):'';
+  return {cyc,len,last,next,n:R.length};
+}
+function periodDayNum(uid){ const td=todayStr(), r=periodRanges(uid).find(r=>td>=r.f&&(!r.t||td<=r.t)); return r?dayGap(r.f,td)+1:0; }
+const perIn=n=>n>0?`in ${n} day${n>1?'s':''}`:n===0?'today':`${-n} day${n<-1?'s':''} late`;
+const PCARE=[['🍫','Chocolate','🍫 Chocolate is on its way to you, my love. Take it easy today 💗'],['🫖','Warm tea','🫖 Sending you a warm cup of tea. Rest well 💗'],['🔥','Hot water bottle','🔥 A warm hot water bottle, sent with all my love 💗'],['🤗','Big hug','🤗 Sending you the biggest, softest hug 💗'],['🍲','Comfort food','🍲 Tell me what you’d like to eat today and I’ll sort it out 💗'],['🛋️','Rest day','🛋️ You don’t have to do anything today. I’ve got you 💗']];
+function periodCardHTML(pid){
+  const td=todayStr(); let out='';
+  const R=periodRanges(me.uid);
+  if(PER.open||R.length){
+    const on=isPeriod(me.uid,td), S=periodStats(me.uid), list=R.slice().sort((a,b)=>a.f<b.f?1:-1).slice(0,4);
+    const status=on?`<b>Day ${periodDayNum(me.uid)} 🌸</b> <span class="muted">Prayers aren’t expected and your streaks are safe.</span>`
+      :S.next?`<span class="muted">Next one is expected around <b>${pShort(S.next)}</b> (${perIn(dayGap(td,S.next))}). It’s an estimate from your past periods.</span>`
+      :`<span class="muted">Add a couple of past periods and I’ll estimate the next one.</span>`;
+    out+=`<section class="card" id="percard" aria-label="My period" style="margin-bottom:14px;border-left:4px solid #f4a6c0">
+      <div class="row" style="justify-content:space-between;align-items:center"><h3>🌸 My period</h3>${R.length?'':`<button class="btn ghost small" data-pclose="1">Close ✕</button>`}</div>
+      <p style="margin:6px 0 10px">${status}</p>
+      <div class="row" style="gap:8px;flex-wrap:wrap">${on?'<button class="btn small" data-per="end">My period has ended</button>':'<button class="btn small" data-per="start">I’m on my period</button><button class="btn ghost small" data-per="yday">It started yesterday</button>'}</div>
+      <p class="muted" style="margin:12px 0 4px;font-size:14px">Add past dates</p>
+      <div class="row" style="gap:8px;flex-wrap:wrap;align-items:flex-end"><label style="font-size:13px">Started<br><input type="date" data-perd="f" max="${td}" value="${esc(PER.f)}"></label><label style="font-size:13px">Ended<br><input type="date" data-perd="t" max="${td}" value="${esc(PER.t)}"></label><button class="btn small" data-peradd="1">Add</button></div>
+      ${list.length?`<div style="margin-top:10px">${list.map(r=>`<div class="ptask"><span class="ptxt">🌸 ${pShort(r.f)}${r.t?' – '+pShort(r.t):' · ongoing'}${r.t?` <small class="muted">· ${dayGap(r.f,r.t)+1} day${dayGap(r.f,r.t)?'s':''}</small>`:''}</span><button class="pdel" data-perdel="${r.f}" aria-label="Delete this period">✕</button></div>`).join('')}</div>`:''}
+      ${S.cyc?`<small class="muted" style="display:block;margin-top:8px">Usual cycle about ${S.cyc} days${S.len?`, period about ${S.len} days`:''}.</small>`:''}
+      ${pid?`<small class="muted" style="display:block;margin-top:6px">💗 ${esc(nameOf(pid))} can see this.</small>`:''}</section>`;
+  }
+  if(pid&&periodRanges(pid).length){
+    const on=isPeriod(pid,td), S=periodStats(pid), nm=esc(nameOf(pid)), dn=S.next?dayGap(td,S.next):null;
+    if(on) out+=`<section class="card" id="pcare" aria-label="${nm}'s period" style="margin-bottom:14px;border-left:4px solid #f4a6c0">
+      <h3>🌸 ${nm} is on her period · day ${periodDayNum(pid)}</h3>
+      <p class="muted" style="margin:6px 0 10px">Be extra gentle today. A tiny treat goes a long way 💗 Tap one to send it.</p>
+      <div class="chips">${PCARE.map((c,i)=>`<button class="chip qa" data-pcare="${i}">${c[0]} ${c[1]}</button>`).join('')}</div></section>`;
+    else if(S.next&&dn>=-3&&dn<=7) out+=`<section class="card" id="pcare" aria-label="${nm}'s period" style="margin-bottom:14px;border-left:4px solid #f4a6c0">
+      <h3>🌸 ${nm}’s period is expected around ${pShort(S.next)}</h3>
+      <p class="muted" style="margin:6px 0 0">${perIn(dn)[0].toUpperCase()+perIn(dn).slice(1)}, going by her last few. It’s only an estimate. A cosy plan and her favourite snacks would be sweet 💗</p></section>`;
+  }
+  return out;
+}
+document.addEventListener('click',e=>{
+  const t=e.target.closest&&e.target.closest('[data-per],[data-peradd],[data-perdel],[data-pcare],[data-pmanage],[data-pclose]'); if(!t||!me||!profile||!couple) return;
+  if(t.dataset.per) setPeriod(t.dataset.per);
+  else if(t.dataset.peradd) addPeriodDates();
+  else if(t.dataset.perdel){ savePeriods(periodRanges(me.uid).filter(r=>r.f!==t.dataset.perdel)); toast('Removed'); }
+  else if(t.dataset.pcare!==undefined){ const c=PCARE[+t.dataset.pcare], pid=partnerId(); if(c&&pid){ sendNudge(pid,c[2]); toast(`${c[0]} Sent 💗`); } }
+  else if(t.dataset.pmanage){ PER.open=true; goTab('dash'); render(); setTimeout(()=>{ const el=$('percard'); if(el) el.scrollIntoView({behavior:'smooth',block:'start'}); },80); }
+  else if(t.dataset.pclose){ PER.open=false; render(); }
+});
+document.addEventListener('change',e=>{ const k=e.target&&e.target.dataset&&e.target.dataset.perd; if(k) PER[k]=e.target.value; });
 async function setSick(d,on){ await updateDoc(doc(db,'couples',profile.coupleId),{[`sick.${sickKey(d)}.${me.uid}`]:!!on}); toast(on?'Sick day on. Rest well 🤍 Your streaks are safe.':'Welcome back! 🤍'); }
 document.addEventListener('click',e=>{ const b=e.target.closest&&e.target.closest('[data-sick]'); if(b&&me&&profile) setSick(b.dataset.sick==='y'?yesterdayStr():todayStr(),b.dataset.on==='1'); });
 const lastDays = (n, offset=0) => { const out=[]; for(let i=n-1+offset;i>=offset;i--){ const d=new Date(); d.setDate(d.getDate()-i); out.push(fmt(d)); } return out; };
@@ -1929,7 +1999,7 @@ function planBind(root){
   root.querySelectorAll('[data-pnclr]').forEach(b=>b.onclick=()=>clearNow());
   root.querySelectorAll('[data-env]').forEach(b=>b.onclick=()=>logEn(+b.dataset.env,''));
   root.querySelectorAll('[data-elv]').forEach(b=>b.onclick=()=>logEn(0,b.dataset.elv));
-  root.querySelectorAll('[data-etog]').forEach(b=>b.onclick=()=>{ PK.et=PK.et?'':'1'; renderPlanBox(); if(!$('planmodal').classList.contains('hidden')) renderPlan(); });
+  root.querySelectorAll('[data-etog]').forEach(b=>b.onclick=()=>{ PK.et=PK.et?'':'1'; renderPlanBox(); if(!$('planmodal').classList.contains('hidden')) renderPlan(); refreshMaster(); });
   root.querySelectorAll('[data-ebody]').forEach(b=>b.onclick=()=>{ const k=b.dataset.ebody; PK.eb=PK.eb.includes(k)?PK.eb.replace(k,''):PK.eb+k; renderPlan(); });
   root.querySelectorAll('[data-emo]').forEach(b=>b.onclick=()=>{ enOff=b.dataset.emo==='0'?0:Math.min(0,enOff+(+b.dataset.emo)); renderPlan(); });
   root.querySelectorAll('[data-eday]').forEach(i=>i.onchange=()=>saveEnDay({[i.dataset.eday]:i.dataset.eday==='cd'?(i.value===''?'':Math.max(1,Math.min(60,+i.value||1))):i.value.slice(0,300)}));
@@ -2042,7 +2112,7 @@ function planLive(){
   planClean(); planCarry(); bkNudge();
   const sig=JSON.stringify(fun.filter(f=>f.by===me.uid&&(f.kind==='task'||f.kind==='deadline'||f.kind==='chore'||f.kind==='class'||f.kind==='acad'||f.kind==='buy'||f.kind==='mon'||f.kind==='fset')).map(f=>[f.id,f.text||f.title,f.date,f.done,f.sched,f.ld,f.course,f.time,f.topics,f.student,f.amt,f.type,f.save,f.invest,f.mo,f.cat,f.cov,f.who]))+JSON.stringify(fun.filter(f=>f.by===me.uid&&['bud','spd','goal','quest','bill','bpay','exam','en','enday','alloc','gift'].includes(f.kind)))+JSON.stringify(fun.filter(f=>f.kind==='sch'||f.kind==='schp'||(f.by!==me.uid&&(f.kind==='class'||f.kind==='exam'))))+JSON.stringify([(partnerEn()||{}).ts||0,fun.filter(f=>f.kind==='status'||f.kind==='quick').map(f=>[f.id,f.emoji,f.text,f.at])])+tab+planWk+planTab+calOff+Object.values(calOpen).join()+calSel; if(sig===planSig) return; planSig=sig;
   const ae=document.activeElement, fid=ae&&ae.dataset&&ae.dataset.pin?ae.id:'', st=fid?(ae.dataset.kin?PK[ae.dataset.kin]:ae.dataset.draft?PD[ae.dataset.draft]:undefined):undefined, fv=fid?(st!==undefined?String(st):ae.value):'', ss=fid?ae.selectionStart:0;
-  renderPlanBox(); renderPlanChip(); if(!$('planmodal').classList.contains('hidden')) renderPlan();
+  renderPlanBox(); renderPlanChip(); if(!$('planmodal').classList.contains('hidden')) renderPlan(); refreshMaster();
   if(fid){ const n=$(fid); if(n){ n.value=fv; n.focus(); try{ n.setSelectionRange(ss,ss); }catch(e){} } }
 }
 /* ===== PLANNER: end ===== */
@@ -2605,7 +2675,8 @@ function updateSickMenu(){
     +(my_y?'':'<button data-sick="y" data-on="1">🤒 I was sick yesterday too</button>');
   const R=periodRanges(me.uid).find(r=>!r.t), pd=R?Math.max(1,Math.round((new Date(todayStr()+'T12:00')-new Date(R.f+'T12:00'))/864e5)+1):0;
   const ph=R?`<button data-per="end">🌸 Period is on (day ${pd}) · It has ended</button>`:'<button data-per="start">🌸 I’m on my period</button><button data-per="yday">🌸 It started yesterday</button>';
-  if(el.dataset.h!==html+ph){ el.dataset.h=html+ph; el.innerHTML=html+ph; }
+  const ph2=ph+'<button data-pmanage="1">🌸 Period dates &amp; cycle</button>';
+  if(el.dataset.h!==html+ph2){ el.dataset.h=html+ph2; el.innerHTML=html+ph2; }
 }
 /* ---------- Juju reacts to how you're doing ---------- */
 function jujuMood(){
@@ -2615,6 +2686,7 @@ function jujuMood(){
   if(isPeriod(me.uid,d)) return {k:'sleepy',e:'🌸',t:'Be gentle with yourself today 🌸 No prayers are expected. Rest, warm drinks and snacks 🐾💗'};
   if(isSick(me.uid,d)) return {k:'sleepy',e:'🤒',t:'Rest up… I’ll curl up next to you. Nothing is expected today 🐾💗'};
   if(pid&&isSick(pid,d)) return {k:'sleepy',e:'🥺',t:`${nameOf(pid)} isn’t feeling well. Let’s be extra sweet today 💗`};
+  if(pid&&isPeriod(pid,d)) return {k:'sleepy',e:'🌸',t:`${nameOf(pid)} is on her period 🌸 Let’s be extra sweet today: warm tea, snacks and hugs 💗`};
   if(full(a)&&(!pid||b===null||full(b))) return {k:'party',e:'🎉',t:pid?'We did it! Everything is done today. I’m SO proud of you both! 🥳':'Everything done today! I’m so proud of you! 🥳'};
   if(pid&&full(a)&&b!==null) return {k:'wait',e:'👀',t:`You’re all done! Now I’m waiting for ${nameOf(pid)}… 🐾`};
   if(pid&&full(b)&&a!==null) return {k:'nudge',e:'🥺',t:`${nameOf(pid)} finished everything. Your turn! I believe in you 💗`};
@@ -2792,7 +2864,7 @@ function render(){
   renderP25();
   if(tab==='p25'){ const w=p25Week(); $('title').textContent='Who I’m becoming'; $('today').textContent=`Week ${w.n} of ${w.total} · ${w.left} left`; }
   if(tab==='dash'){ const dr=draftsOf($('planbox')); renderDash(pid); renderPlanBox(); restoreDrafts($('planbox'),dr); }
-  if(!$('planmodal').classList.contains('hidden')) renderPlan();
+  if(!$('planmodal').classList.contains('hidden')) renderPlan(); refreshMaster();
   if(tab==='habits') renderHabits(pid);
   if(tab==='goals') renderGoals();
   if(tab==='problems') renderProblems(pid);
@@ -2911,6 +2983,47 @@ function openTime(){ TM.skip=[]; TM.pick=null; renderTime(); $('timemodal').clas
 $('timebtn').onclick=openTime;
 $('timeclose').onclick=()=>$('timemodal').classList.add('hidden');
 $('timemodal').onclick=e=>{ if(e.target===$('timemodal')) $('timemodal').classList.add('hidden'); };
+
+/* ---------- 📋 Master list: everything left to do today, from every place, in one list ---------- */
+const ML={done:false,items:[]};
+const ML_SEC=[['pray','🕌 Prayers'],['habit','✅ Habits'],['task','📝 To-do & errands'],['chore:home','🏠 Home maintenance'],['chore:care','🧴 Self-care'],['chore:grow','🌱 Self-improvement'],['class','🧑‍🏫 Classes & study'],['step','🎯 Goal steps'],['p25','🌟 Personal growth (private)']];
+function masterItems(){
+  const d=todayStr(), I=[], add=(sec,ico,t,done,sub,fn)=>I.push({sec,ico,t,done:!!done,sub:sub||'',fn});
+  if(!isPeriod(me.uid,d)) PRAYERS.forEach(([id,l])=>add('pray','🕌',l,has('prayer_',id,me.uid,d),'',()=>toggleLog('prayer_',id)));
+  hOf(me.uid).filter(x=>x.start<=d).forEach(x=>add('habit','✅',x.name,logs.has(logKey(x.id,me.uid,d)),'',()=>toggle(x.id)));
+  myTasks().filter(f=>!f.date||f.date<=d).forEach(f=>{ if(f.done&&f.doneOn!==d) return; const od=f.date&&f.date<d;
+    add('task','📝',f.text,f.done,od?'overdue · '+pShort(f.date):(f.mins?fmtMins(f.mins):''),()=>updateDoc(pRef(f.id),{done:!f.done,doneOn:f.done?null:d})); });
+  choresOn(null,d).forEach(f=>add('chore:'+(AREA[f.area]?f.area:'home'),(AREA[f.area]||AREA.home)[0],f.title,choreDone(f,d),'',()=>{ const a=new Set(f.ld||[]); a.has(d)?a.delete(d):a.add(d); return updateDoc(pRef(f.id),{ld:[...a].sort().slice(-90)}); }));
+  myDocs('class').filter(f=>f.date===d).sort((a,b)=>(a.time||'').localeCompare(b.time||'')).forEach(f=>add('class','🧑‍🏫',`${f.time?f.time+' ':''}${f.student||''}${f.title?' · '+f.title:''}`,f.done,'',()=>updateDoc(pRef(f.id),{done:!f.done})));
+  myDocs('acad').forEach(g=>(g.topics||[]).forEach((t,i)=>{ if(t.d===d) add('class','📚',`${g.subject}: ${t.t}`,t.done,'',()=>{ const T=g.topics.map(x=>({...x})); T[i].done=!T[i].done; return updateDoc(pRef(g.id),{topics:T}); }); }));
+  goals.forEach(g=>stepsOf(g).forEach((x,i)=>{ if(!x.done) add('step','🎯',x.t,false,g.title,()=>stepSet(g.id,i,true)); }));
+  p25Tasks().forEach(t=>add('p25',t.ic,t.t,t.done,t.cat,()=>p25Toggle(t.id)));
+  return I;
+}
+function renderMaster(){
+  if(!me||!couple) return;
+  const all=masterItems(), left=all.filter(i=>!i.done).length, dn=all.length-left;
+  ML.items=all;
+  const row=(it,ix)=>`<div class="ptask${it.done?' done':''}"><button class="pchk" data-ml="${ix}" aria-label="${it.done?'Mark as not done':'Mark as done'}">${it.done?'☑':'☐'}</button><span class="ptxt">${it.ico} ${esc(it.t)}${it.sub?` <small class="muted">· ${esc(it.sub)}</small>`:''}</span></div>`;
+  const body=ML_SEC.map(([k,label])=>{
+    const L=all.map((it,ix)=>[it,ix]).filter(([it])=>it.sec===k&&(ML.done||!it.done)).sort((a,b)=>(a[0].done-b[0].done)||(a[1]-b[1]));
+    if(!L.length) return '';
+    const n=all.filter(it=>it.sec===k&&!it.done).length;
+    return `<h4 style="margin:14px 0 2px">${label} <small class="muted">${n?n+' left':'all done ✓'}</small></h4>${L.map(([it,ix])=>row(it,ix)).join('')}`;
+  }).join('');
+  $('mlbody').innerHTML=`<h3>📋 Everything to do today</h3>
+    <p class="muted" style="margin:4px 0 8px">${left?`${left} left`:'Nothing left'} · ${dn} of ${all.length} done</p>
+    <div class="mlbar"><i style="width:${all.length?Math.round(dn/all.length*100):0}%"></i></div>
+    <div class="chips" style="margin-top:10px"><button class="chip qa ${ML.done?'on':''}" id="mlshow" aria-pressed="${ML.done}">Show done ✓</button></div>
+    ${body||(left?'':'<p style="margin:16px 0 0">🎉 Everything is done for today!</p>')}`;
+  const B=$('mlbody');
+  $('mlshow').onclick=()=>{ ML.done=!ML.done; renderMaster(); };
+  B.querySelectorAll('[data-ml]').forEach(b=>b.onclick=async()=>{ const it=ML.items[+b.dataset.ml]; if(!it) return; try{ await it.fn(); }catch(e){ toast('Couldn’t update that. Try again.'); } renderMaster(); });
+}
+function refreshMaster(){ const m=$('masterlist'); if(m&&!m.classList.contains('hidden')) renderMaster(); }
+$('mlbtn').onclick=()=>{ renderMaster(); $('masterlist').classList.remove('hidden'); };
+$('mlclose').onclick=()=>$('masterlist').classList.add('hidden');
+$('masterlist').onclick=e=>{ if(e.target===$('masterlist')) $('masterlist').classList.add('hidden'); };
 const goodDoc=(uid,d)=>fun.find(f=>f.id===`good_${d}_${uid}`);
 async function saveGood(t){ t=(t||'').trim().slice(0,160); const d=todayStr(), id=`good_${d}_${me.uid}`;
   if(!t){ await deleteDoc(doc(cref(),'fun',id)).catch(()=>{}); toast('Cleared'); return; }
@@ -2992,6 +3105,7 @@ function renderDash(pid){
     ${nudgeHTML(pid)}
     ${statusHTML(pid)}
     ${sickCardHTML(pid)}
+    ${periodCardHTML(pid)}
     <section class="card road" aria-label="Getting ready for marriage progress">
       <div class="row" style="justify-content:space-between;align-items:flex-end">
         <h2>${isApart()?'My road to ready':'Getting ready for marriage'}</h2>

@@ -15,7 +15,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=DM+Sans:wght@400;500;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=7">
+<link rel="stylesheet" href="styles.css?v=8">
 </head>
 <body>
 <div class="wrap">
@@ -82,6 +82,7 @@
       <button class="btn ghost small duapill" id="duapill" aria-label="Open a dua" title="Dua">🤲</button>
       <button class="btn ghost small duapill" id="timebtn" aria-label="I have some time. What can I do?" title="I have some time">🕐</button>
       <div class="duoq" id="duoq">
+        <button class="btn ghost small" id="mlbtn" aria-label="Everything to do" title="Everything to do">📋</button>
         <button class="btn ghost small" id="planbtn" aria-label="Planner" title="Today">📝</button>
         <button class="btn ghost small" id="qsched" aria-label="Schedule" title="Schedule">📅</button>
         <button class="btn ghost small" id="qweek" aria-label="Weekly plan" title="Week">🗓️</button>
@@ -156,6 +157,7 @@
 <div id="moodmodal" class="modal hidden" role="dialog" aria-modal="true" aria-label="Feelings"><div class="card"><div id="moodbody"></div></div></div>
 <div id="qsmodal" class="modal hidden" role="dialog" aria-modal="true" aria-label="Add sleep"><div class="card"><h3>😴 Add sleep</h3><p class="muted" style="margin:4px 0 0">Each sleep is its own block. Add last night, then a nap later if you like.</p><div class="row" style="margin-top:12px"><label>Went to bed <input type="time" id="qsb" style="width:140px"></label><label>Woke up <input type="time" id="qsw" style="width:140px"></label></div><div id="qssame" style="margin-top:10px"></div><div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn ghost small" id="qsclose">Cancel</button><button class="btn small" id="qsadd">Add sleep</button></div></div></div>
 <div id="qstmodal" class="modal hidden" role="dialog" aria-modal="true" aria-label="Set status"><div class="card"><div id="qstbody"></div><div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn ghost small" id="qstclose">Close</button></div></div></div>
+<div id="masterlist" class="modal hidden" role="dialog" aria-modal="true" aria-label="Everything to do"><div class="card"><div id="mlbody"></div><div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn ghost small" id="mlclose">Close</button></div></div></div>
 <div id="timemodal" class="modal hidden" role="dialog" aria-modal="true" aria-label="What fits in my time"><div class="card"><div id="timebody"></div><div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn ghost small" id="timeclose">Close</button></div></div></div>
 <div id="duamodal" class="modal hidden" role="dialog" aria-modal="true" aria-label="Dua"><div class="card"><div id="duabody"></div><div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn ghost small" id="duanext">Next dua</button><button class="btn small" id="duaclose">Close</button></div></div></div>
 <div id="avmodal" class="modal hidden" role="dialog" aria-modal="true" aria-label="Avatar"><div class="card"><div id="avbody" class="avm"></div><div class="row" id="avact" style="justify-content:flex-end;margin-top:14px"></div></div></div>
@@ -163,6 +165,6 @@
   <div class="card"><div id="v-kitten"></div>
     <div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn ghost small" id="kitclose">Close</button></div></div>
 </div>
-<script type="module" src="app.js?v=21"></script>
+<script type="module" src="app.js?v=22"></script>
 </body>
 </html>
