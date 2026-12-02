@@ -409,3 +409,14 @@ body.in25 #diarybtn{display:none}
 .grid2>:only-child{grid-column:1/-1}
 body.solo #kitbtn,body.solo #sbub,body.solo #sspk,body.solo #spnl,
 body.solo .rl[data-tab="fun"],body.solo .rl[data-tab="jar"]{display:none!important}
+
+#timebtn.hidden{display:none}
+.pmin{padding:6px 4px;font-size:14px}
+
+/* one row on small phones: tighter pills, count badge sits on the icon instead of widening it */
+.duorow{gap:4px}
+.duorow .duo{gap:6px;margin-right:2px}
+.duorow .btn.small,.duapill{padding:6px 7px}
+.duoq{gap:4px}
+#planbtn{position:relative}
+#planbtn .pbub{position:absolute;top:-7px;right:-5px;min-width:17px;height:17px;padding:0 4px;font-size:11px;line-height:17px;margin:0;text-align:center}
