@@ -57,10 +57,24 @@ function mergeRanges(R){
   return out;
 }
 async function savePeriods(R){ await updateDoc(doc(db,'couples',profile.coupleId),{[`pr.${me.uid}`]:mergeRanges(R).slice(-24)}); }
+/* a period that stopped for a day or two and then came back is still ONE period */
+const periodJustEnded=uid=>{ const td=todayStr(); return periodRanges(uid).filter(r=>r.t&&dayGap(r.t,td)>=0&&dayGap(r.t,td)<=3).sort((a,b)=>a.t<b.t?1:-1)[0]||null; };
+function logicalRanges(R){
+  const S=R.filter(r=>r&&r.f).map(r=>({f:r.f,t:r.t||null})).sort((a,b)=>a.f<b.f?-1:1), out=[];
+  for(const r of S){ const l=out[out.length-1]; if(l&&l.t&&dayGap(l.t,r.f)<=3){ l.t=r.t; } else out.push({...r}); }
+  return out;
+}
 async function setPeriod(mode){
   const R=periodRanges(me.uid).map(r=>({...r})), open=R.findIndex(r=>!r.t), td=todayStr(), y=yesterdayStr();
-  if(mode==='end'){ if(open<0) return; if(y<R[open].f) R.splice(open,1); else R[open].t=y; toast('Welcome back 🤍 Prayers count again from today.'); }
-  else { if(open>=0) return; R.push({f:mode==='yday'?y:td,t:null}); toast('Period mode on 🌸 No prayers are expected and your streaks are safe.'); }
+  if(mode==='back'){
+    if(open>=0) return;
+    const j=R.sort((a,b)=>a.f<b.f?-1:1).filter(r=>r.t&&dayGap(r.t,td)>=0&&dayGap(r.t,td)<=3).pop(); if(!j) return;
+    j.t=null; toast('It came back 🌸 Kept as one period, not a new one.'); await savePeriods(R); return;
+  }
+  if(mode==='end'){ if(open<0) return; if(y<R[open].f) R.splice(open,1); else R[open].t=y; PER.open=false; toast('Welcome back 🤍 Prayers count again from today. If it comes back, tap “It came back”.'); }
+  else { if(open>=0) return; const sf=mode==='yday'?y:td, prev=R.filter(r=>r.t&&r.f<=sf).sort((a,b)=>a.t<b.t?1:-1)[0];
+    if(prev&&dayGap(prev.t,sf)<=3){ prev.t=null; toast('Joined with your last period 🌸 It stopped for a bit and came back, so it stays one period.'); }
+    else { R.push({f:sf,t:null}); toast('Period mode on 🌸 No prayers are expected and your streaks are safe.'); } }
   await savePeriods(R);
 }
 async function addPeriodDates(){
@@ -74,7 +88,7 @@ async function addPeriodDates(){
   PER.f=''; PER.t=''; toast('Saved 🌸'+(partnerId()?` ${nameOf(partnerId())} can see it too`:'')); render();
 }
 function periodStats(uid){
-  const R=periodRanges(uid).slice().sort((a,b)=>a.f<b.f?-1:1), gaps=[];
+  const R=logicalRanges(periodRanges(uid)), gaps=[];
   for(let i=1;i<R.length;i++){ const g=dayGap(R[i-1].f,R[i].f); if(g>=15&&g<=60) gaps.push(g); }
   const g6=gaps.slice(-6), cyc=g6.length?Math.round(g6.reduce((x,y)=>x+y,0)/g6.length):0;
   const L=R.filter(r=>r.t).map(r=>dayGap(r.f,r.t)+1).filter(n=>n>=1&&n<=12).slice(-6), len=L.length?Math.round(L.reduce((x,y)=>x+y,0)/L.length):0;
@@ -87,27 +101,31 @@ const PCARE=[['🍫','Chocolate','🍫 Chocolate is on its way to you, my love. 
 function periodCardHTML(pid){
   const td=todayStr(); let out='';
   const R=periodRanges(me.uid);
-  if(PER.open||R.length){
-    const on=isPeriod(me.uid,td), S=periodStats(me.uid), list=R.slice().sort((a,b)=>a.f<b.f?1:-1).slice(0,4);
+  if(PER.open||isPeriod(me.uid,td)){
+    const on=isPeriod(me.uid,td), S=periodStats(me.uid), list=R.slice().sort((a,b)=>a.f<b.f?1:-1).slice(0,6), chrono=R.slice().sort((a,b)=>a.f<b.f?-1:1), prevOf=r=>{ const i=chrono.findIndex(x=>x.f===r.f); return i>0?chrono[i-1]:null; }, jr=periodJustEnded(me.uid);
     const status=on?`<b>Day ${periodDayNum(me.uid)} 🌸</b> <span class="muted">Prayers aren’t expected and your streaks are safe.</span>`
       :S.next?`<span class="muted">Next one is expected around <b>${pShort(S.next)}</b> (${perIn(dayGap(td,S.next))}). It’s an estimate from your past periods.</span>`
       :`<span class="muted">Add a couple of past periods and I’ll estimate the next one.</span>`;
     out+=`<section class="card" id="percard" aria-label="My period" style="margin-bottom:14px;border-left:4px solid #f4a6c0">
-      <div class="row" style="justify-content:space-between;align-items:center"><h3>🌸 My period</h3>${R.length?'':`<button class="btn ghost small" data-pclose="1">Close ✕</button>`}</div>
+      <div class="row" style="justify-content:space-between;align-items:center"><h3>🌸 My period</h3>${PER.open?`<button class="btn ghost small" data-pclose="1">Close ✕</button>`:''}</div>
       <p style="margin:6px 0 10px">${status}</p>
-      <div class="row" style="gap:8px;flex-wrap:wrap">${on?'<button class="btn small" data-per="end">My period has ended</button>':'<button class="btn small" data-per="start">I’m on my period</button><button class="btn ghost small" data-per="yday">It started yesterday</button>'}</div>
+      <div class="row" style="gap:8px;flex-wrap:wrap">${on?'<button class="btn small" data-per="end">My period has ended</button>':'<button class="btn small" data-per="start">I’m on my period</button><button class="btn ghost small" data-per="yday">It started yesterday</button>'}${!on&&jr?'<button class="btn small" data-per="back">🌸 It came back</button>':''}</div>
+      ${on?`<small class="muted" style="display:block;margin-top:8px">Stopped for a day? Tap “ended”, and if it comes back tap “It came back”. It stays one period.</small>`:''}
+      ${PER.open?`
       <p class="muted" style="margin:12px 0 4px;font-size:14px">Add past dates</p>
       <div class="row" style="gap:8px;flex-wrap:wrap;align-items:flex-end"><label style="font-size:13px">Started<br><input type="date" data-perd="f" max="${td}" value="${esc(PER.f)}"></label><label style="font-size:13px">Ended<br><input type="date" data-perd="t" max="${td}" value="${esc(PER.t)}"></label><button class="btn small" data-peradd="1">Add</button></div>
-      ${list.length?`<div style="margin-top:10px">${list.map(r=>`<div class="ptask"><span class="ptxt">🌸 ${pShort(r.f)}${r.t?' – '+pShort(r.t):' · ongoing'}${r.t?` <small class="muted">· ${dayGap(r.f,r.t)+1} day${dayGap(r.f,r.t)?'s':''}</small>`:''}</span><button class="pdel" data-perdel="${r.f}" aria-label="Delete this period">✕</button></div>`).join('')}</div>`:''}
+      ${list.length?`<div style="margin-top:10px">${list.map(r=>`<div class="ptask"><span class="ptxt">🌸 ${pShort(r.f)}${r.t?' – '+pShort(r.t):' · ongoing'}${r.t?` <small class="muted">· ${dayGap(r.f,r.t)+1} day${dayGap(r.f,r.t)?'s':''}</small>`:''}</span>${(()=>{ const p=prevOf(r); return p&&p.t&&dayGap(p.t,r.f)<=7?`<button class="btn ghost small" data-perjoin="${r.f}">Join with previous</button>`:''; })()}<button class="pdel" data-perdel="${r.f}" aria-label="Delete this period">✕</button></div>`).join('')}</div>`:''}
       ${S.cyc?`<small class="muted" style="display:block;margin-top:8px">Usual cycle about ${S.cyc} days${S.len?`, period about ${S.len} days`:''}.</small>`:''}
-      ${pid?`<small class="muted" style="display:block;margin-top:6px">💗 ${esc(nameOf(pid))} can see this.</small>`:''}</section>`;
+      `:`<button class="btn ghost small" data-pmanage="1" style="margin-top:10px">Dates &amp; cycle</button>`}
+      ${pid&&PER.open?`<small class="muted" style="display:block;margin-top:6px">💗 ${esc(nameOf(pid))} can see this.</small>`:''}</section>`;
   }
   if(pid&&periodRanges(pid).length){
-    const on=isPeriod(pid,td), S=periodStats(pid), nm=esc(nameOf(pid)), dn=S.next?dayGap(td,S.next):null;
+    const on=isPeriod(pid,td), S=periodStats(pid), nm=esc(nameOf(pid)), dn=S.next?dayGap(td,S.next):null, jr=periodJustEnded(pid), endedMsg=!on&&jr&&dayGap(jr.t,td)<=2;
     if(on) out+=`<section class="card" id="pcare" aria-label="${nm}'s period" style="margin-bottom:14px;border-left:4px solid #f4a6c0">
       <h3>🌸 ${nm} is on her period · day ${periodDayNum(pid)}</h3>
       <p class="muted" style="margin:6px 0 10px">Be extra gentle today. A tiny treat goes a long way 💗 Tap one to send it.</p>
       <div class="chips">${PCARE.map((c,i)=>`<button class="chip qa" data-pcare="${i}">${c[0]} ${c[1]}</button>`).join('')}</div></section>`;
+    else if(endedMsg) out+=`<section class="card" id="pcare" aria-label="${nm}'s period has ended" style="margin-bottom:14px;border-left:4px solid #f4a6c0"><h3>🤍 ${nm}’s period has ended</h3><p class="muted" style="margin:6px 0 0">She’s feeling lighter now. A little hug and her favourite treat would be sweet 💗</p></section>`;
     else if(S.next&&dn>=-3&&dn<=7) out+=`<section class="card" id="pcare" aria-label="${nm}'s period" style="margin-bottom:14px;border-left:4px solid #f4a6c0">
       <h3>🌸 ${nm}’s period is expected around ${pShort(S.next)}</h3>
       <p class="muted" style="margin:6px 0 0">${perIn(dn)[0].toUpperCase()+perIn(dn).slice(1)}, going by her last few. It’s only an estimate. A cosy plan and her favourite snacks would be sweet 💗</p></section>`;
@@ -115,8 +133,9 @@ function periodCardHTML(pid){
   return out;
 }
 document.addEventListener('click',e=>{
-  const t=e.target.closest&&e.target.closest('[data-per],[data-peradd],[data-perdel],[data-pcare],[data-pmanage],[data-pclose]'); if(!t||!me||!profile||!couple) return;
+  const t=e.target.closest&&e.target.closest('[data-per],[data-perjoin],[data-peradd],[data-perdel],[data-pcare],[data-pmanage],[data-pclose]'); if(!t||!me||!profile||!couple) return;
   if(t.dataset.per) setPeriod(t.dataset.per);
+  else if(t.dataset.perjoin){ const R=periodRanges(me.uid).map(r=>({...r})).sort((a,b)=>a.f<b.f?-1:1), i=R.findIndex(r=>r.f===t.dataset.perjoin); if(i>0){ R[i-1].t=R[i].t||null; R.splice(i,1); savePeriods(R); toast('Joined into one period 🌸'); } }
   else if(t.dataset.peradd) addPeriodDates();
   else if(t.dataset.perdel){ savePeriods(periodRanges(me.uid).filter(r=>r.f!==t.dataset.perdel)); toast('Removed'); }
   else if(t.dataset.pcare!==undefined){ const c=PCARE[+t.dataset.pcare], pid=partnerId(); if(c&&pid){ sendNudge(pid,c[2]); toast(`${c[0]} Sent 💗`); } }
@@ -546,7 +565,7 @@ function renderPray(pid){
   const taha=uid=>`<div><span class="big">${lastDays(7).filter(x=>has('prayer_','tahajjud',uid,x)).length}/7</span><small>tahajjud nights</small></div>`;
   host.innerHTML=`
     <div class="card"><h3>Today’s prayers</h3>
-      ${isPeriod(me.uid,todayStr())?`<p style="margin:6px 0 8px"><b>🌸 Period mode is on.</b> <span class="muted">Prayers aren’t expected, and your streaks and scores skip these days.</span> <button class="btn ghost small" data-per="end">My period has ended</button></p>`:''}
+      ${isPeriod(me.uid,todayStr())?`<p style="margin:6px 0 8px"><b>🌸 Period mode is on.</b> <span class="muted">Prayers aren’t expected, and your streaks and scores skip these days.</span> <button class="btn ghost small" data-per="end">My period has ended</button></p>`:(periodJustEnded(me.uid)?`<p style="margin:6px 0 8px"><span class="muted">🌸 Period ended. Did it come back?</span> <button class="btn ghost small" data-per="back">It came back</button></p>`:'')}
       <p class="muted" style="margin:4px 0 8px">Tap your circle when you have prayed. 🥰 means you both prayed, 😢 means only one of you has.</p>
       ${theadRow(pid)}${togetherRows('prayer_',PRAYERS,pid,'🥰')}
       <p class="muted" style="margin:14px 0 0">Extra</p>
@@ -1565,7 +1584,7 @@ const MIN_OPTS=[[0,'⏱ time'],[5,'5m'],[10,'10m'],[15,'15m'],[20,'20m'],[30,'30
 const minSel=(cls,extra='')=>`<select class="${cls}" ${extra} aria-label="How long will it take?" style="max-width:92px">${MIN_OPTS.map(([v,l])=>`<option value="${v}">${l}</option>`).join('')}</select>`;
 const fmtMins=m=>{ m=Math.round(m); return m<60?m+'m':(Math.floor(m/60)+'h'+(m%60?' '+(m%60)+'m':'')); };
 const parseMins=t=>{ const r=/\s*[(\[]?\b(\d{1,3})\s*(m|min|mins|minutes?|h|hr|hrs|hours?)\b[)\]]?\s*$/i.exec(t); if(!r) return null; const n=Number(r[1])*(/^h/i.test(r[2])?60:1); return n>0&&n<=720?{n,text:t.slice(0,r.index).trim()}:null; };
-const dayMins=ds=>{ let m=0,u=0; myTasks().filter(f=>f.date===ds&&!f.done).forEach(f=>{ if(f.mins) m+=f.mins; else u++; }); myDocs('class').filter(f=>f.date===ds&&!f.done).forEach(f=>{ m+=Number(f.mins)||0; }); return {m,u}; };
+const dayMins=ds=>{ let m=0,u=0; myTasks().filter(f=>f.date===ds&&!f.done).forEach(f=>{ if(f.mins) m+=f.mins; else u++; }); myDocs('class').filter(f=>f.date===ds&&!f.done).forEach(f=>{ m+=Number(f.mins)||0; }); choresOn(null,ds).filter(f=>!choreDone(f,ds)).forEach(f=>{ if(f.mins) m+=f.mins; else u++; }); return {m,u}; };
 const awakeMins=()=>{ const d=lastDays(14).map(x=>sleepDoc(me.uid,x)).filter(Boolean); const sl=d.length>=3?d.reduce((a,x)=>a+x.hours,0)/d.length:8; return Math.max(12,Math.min(18,24-sl))*60; };
 function loadLine(ds){ const {m,u}=dayMins(ds); if(!m) return ''; const r=m/awakeMins(), msg=r>0.75?'That’s a packed day. Maybe move something to another day.':r>0.5?'A busy day, but doable.':'Looks doable.', col=r>0.75?'#e5484d':r>0.5?'#c98f00':'#1f9d8f';
   return `<p style="margin:6px 0 0;font-size:14px;color:${col}">⏱ About ${fmtMins(m)} planned${u?` (${u} without a time)`:''} · ${msg}</p>`; }
@@ -1586,7 +1605,7 @@ const planWeek=()=>{ const n=new Date(); n.setDate(n.getDate()-((n.getDay()+6)%7
 const choresOn=(area,ds)=>myDocs('chore').filter(f=>(!area||f.area===area)&&(f.sched||[]).includes(ds)).sort((a,b)=>(a.at||0)-(b.at||0));
 const choreDone=(f,ds)=>(f.ld||[]).includes(ds);
 const AREA={home:['🏠','Home maintenance'],care:['🧴','Self-care'],grow:['🌱','Self-improvement']};
-const chRow=(f,ds)=>{ const d=choreDone(f,ds); return `<div class="ptask${d?' done':''}"><button class="pchk" data-ctog="${f.id}|${ds}" aria-label="${d?'Mark as not done':'Mark as done'}">${d?'☑':'☐'}</button><span class="ptxt">${(AREA[f.area]||AREA.home)[0]} ${esc(f.title)}</span><button class="pdel" data-cun="${f.id}|${ds}" aria-label="Take off this day" title="Take off this day">✕</button></div>`; };
+const chRow=(f,ds)=>{ const d=choreDone(f,ds); return `<div class="ptask${d?' done':''}"><button class="pchk" data-ctog="${f.id}|${ds}" aria-label="${d?'Mark as not done':'Mark as done'}">${d?'☑':'☐'}</button><span class="ptxt">${(AREA[f.area]||AREA.home)[0]} ${esc(f.title)}${f.mins?` <small class="muted">· ${fmtMins(f.mins)}</small>`:''}</span><button class="pdel" data-cun="${f.id}|${ds}" aria-label="Take off this day" title="Take off this day">✕</button></div>`; };
 function pickHTML(ds,area){
   const C=myDocs('chore').filter(f=>(!area||f.area===area)&&!(f.sched||[]).includes(ds)).sort((a,b)=>(a.at||0)-(b.at||0)); if(!C.length) return '';
   const g=(a,n)=>{ const X=C.filter(f=>f.area===a); return X.length?`<optgroup label="${n}">${X.map(f=>`<option value="${f.id}">${esc(f.title)}</option>`).join('')}</optgroup>`:''; };
@@ -1894,8 +1913,10 @@ function enHTML(){ const t0=todayStr(), ds=enDay(), isT=ds===t0, sl=sleepDoc(me.
 async function addDeadline(){ const t=PD.dt.trim(); if(!t||!PD.dd){ toast('Add a title and a date'); return; }
   const d={kind:'deadline',by:me.uid,title:t.slice(0,120),course:PD.dc.trim().slice(0,60),date:PD.dd,done:false,doneOn:null,at:Date.now()}; PD.dt=PD.dc=PD.dd=''; calSel=''; planSig=''; renderPlan(); toast('Deadline added ✓');
   try{ await addDoc(collection(cref(),'fun'),d); }catch(e){ console.error(e); toast('Couldn’t save the deadline. Check your connection and try again.'); } }
-async function addChore(area,title){ title=(title||'').trim(); if(!title) return;
-  try{ const r=await addDoc(collection(cref(),'fun'),{kind:'chore',by:me.uid,area,title:title.slice(0,80),sched:[],ld:[],at:Date.now()}); chOpen=r.id; }catch(e){ console.error(e); toast('Couldn’t save that. Check your connection and try again.'); } planSig=''; renderPlan(); }
+async function addChore(area,title,mins){ title=(title||'').trim(); if(!title) return;
+  if(!mins){ const p=parseMins(title); if(p&&p.text){ title=p.text; mins=p.n; } }
+  mins=Number(mins)>0?Number(mins):0;
+  try{ const r=await addDoc(collection(cref(),'fun'),{kind:'chore',by:me.uid,area,title:title.slice(0,80),sched:[],ld:[],at:Date.now(),...(mins?{mins}:{})}); chOpen=r.id; }catch(e){ console.error(e); toast('Couldn’t save that. Check your connection and try again.'); } planSig=''; renderPlan(); }
 const pTaskRow=f=>`<div class="ptask${f.done?' done':''}"><button class="pchk" data-ptog="${f.id}" aria-label="${f.done?'Mark as not done':'Mark as done'}">${f.done?'☑':'☐'}</button><span class="ptxt">${esc(f.text)}${f.from&&f.date&&f.from!==f.date?` <small class="muted">↪ from ${pShort(f.from)}</small>`:''}${f.mins?` <small class="muted">· ${fmtMins(f.mins)}</small>`:''}</span><button class="pmv" data-pmin="${f.id}" aria-label="Set how long it takes" title="How long?">⏱</button>${f.date?'':`<button class="pmv" data-ptoday="${f.id}" aria-label="Move to today" title="Move to today">📅</button>`}<button class="pdel" data-pdel="${f.id}" aria-label="Delete">✕</button></div>`;
 const pAddRow=(sc,date,ph)=>`<div class="row" style="gap:6px;margin-top:8px"><input id="pin${sc}-${date||'errand'}" data-pin="1" maxlength="200" placeholder="${ph}" aria-label="${ph}" style="flex:1;min-width:0">${minSel('pmin')}<button class="btn small" data-padd="${date}">Add</button></div>`;
 function planBind(root){
@@ -1918,9 +1939,10 @@ function planBind(root){
   root.querySelectorAll('[data-cpre]').forEach(b=>b.onclick=()=>{ const [a,i]=b.dataset.cpre.split(':'); addChore(a,PRE[a][+i]); });
   root.querySelectorAll('[data-csch]').forEach(b=>b.onclick=()=>{ const [id,ds]=b.dataset.csch.split('|'), f=fun.find(x=>x.id===id); if(f) schedChore(id,ds,!(f.sched||[]).includes(ds)); });
   root.querySelectorAll('[data-cun]').forEach(b=>{ const [id,ds]=b.dataset.cun.split('|'); b.onclick=()=>schedChore(id,ds,false); });
+  root.querySelectorAll('[data-cmin]').forEach(s=>s.onchange=()=>{ const n=+s.value||0; updateDoc(pRef(s.dataset.cmin),{mins:n||null}); });
   root.querySelectorAll('[data-cpick]').forEach(sel=>sel.onchange=()=>{ if(sel.value) schedChore(sel.value,sel.dataset.cpick,true); });
   root.querySelectorAll('[data-dadd]').forEach(b=>b.onclick=addDeadline);
-  root.querySelectorAll('[data-cadd]').forEach(b=>b.onclick=()=>{ if(!PD.ct.trim()){ toast('Add a name first'); return; } const t=PD.ct; PD.ct=''; planSig=''; renderPlan(); addChore(b.dataset.cadd,t); });
+  root.querySelectorAll('[data-cadd]').forEach(b=>b.onclick=()=>{ if(!PD.ct.trim()){ toast('Add a name first'); return; } const t=PD.ct, ms=root.querySelector('.cadd-min'), m=ms?+ms.value:0; PD.ct=''; planSig=''; renderPlan(); addChore(b.dataset.cadd,t,m); });
   root.querySelectorAll('[data-draft]').forEach(i=>{ i.oninput=()=>{ PD[i.dataset.draft]=i.value; }; i.onkeydown=e=>{ if(e.key==='Enter'){ e.preventDefault(); const b=root.querySelector(i.dataset.draft[0]==='d'?'[data-dadd]':'[data-cadd]'); if(b) b.click(); } }; });
   root.querySelectorAll('[data-kin]').forEach(i=>i.oninput=i.onchange=()=>{ PK[i.dataset.kin]=i.value; });
   root.querySelectorAll('[data-kadd]').forEach(b=>b.onclick=addClass);
@@ -2058,12 +2080,12 @@ function choreHTML(area){
   const dot=ds=>{ const X=choresOn(area,ds); return {n:X.length,open:X.filter(f=>!choreDone(f,ds)).length}; }, list=ds=>choresOn(area,ds).map(f=>chRow(f,ds)).join('')+pickHTML(ds,area);
   const chips=PRE[area].map((n,i)=>have.has(n.toLowerCase())?'':`<button class="btn ghost small" data-cpre="${area}:${i}" style="margin:0 6px 6px 0">＋ ${esc(n)}</button>`).join('');
   const planned=f=>W.some(ds=>(f.sched||[]).includes(ds)), dayTxt=f=>{ const d=W.map((ds,i)=>(f.sched||[]).includes(ds)?DN[i]:'').filter(Boolean); return d.length?d.join(' '):'not planned'; };
-  const cr=f=>{ const open=chOpen===f.id; return `<div style="padding:4px 0;border-bottom:1px solid var(--line)"><div class="row" style="justify-content:space-between;align-items:center;gap:6px"><button data-cexp="${f.id}" aria-expanded="${open}" style="flex:1;min-width:0;display:flex;justify-content:space-between;align-items:center;gap:8px;text-align:left;background:none;border:0;padding:6px 2px;font:inherit;color:inherit;cursor:pointer"><b class="ptxt" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(f.title)}${choreDone(f,t0)?' ✓':''}</b><span class="muted" style="font-size:12px;white-space:nowrap">${dayTxt(f)} ${open?'▾':'▸'}</span></button><button class="pdel" data-cdel="${f.id}" aria-label="Delete task" title="Delete task">🗑</button></div>${open?`<div class="dchips sm">${W.map((ds,i)=>`<button class="dchip${(f.sched||[]).includes(ds)?' on':''}" data-csch="${f.id}|${ds}" aria-label="${pDay(ds)}">${DN[i]}</button>`).join('')}</div>`:''}</div>`; };
+  const cr=f=>{ const open=chOpen===f.id; return `<div style="padding:4px 0;border-bottom:1px solid var(--line)"><div class="row" style="justify-content:space-between;align-items:center;gap:6px"><button data-cexp="${f.id}" aria-expanded="${open}" style="flex:1;min-width:0;display:flex;justify-content:space-between;align-items:center;gap:8px;text-align:left;background:none;border:0;padding:6px 2px;font:inherit;color:inherit;cursor:pointer"><b class="ptxt" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(f.title)}${f.mins?` <small class="muted">· ${fmtMins(f.mins)}</small>`:''}${choreDone(f,t0)?' ✓':''}</b><span class="muted" style="font-size:12px;white-space:nowrap">${dayTxt(f)} ${open?'▾':'▸'}</span></button><button class="pdel" data-cdel="${f.id}" aria-label="Delete task" title="Delete task">🗑</button></div>${open?`<div class="row" style="gap:6px;align-items:center;margin:4px 0"><span class="muted" style="font-size:13px">⏱ How long does it take?</span><select data-cmin="${f.id}" aria-label="How long does it take?" style="max-width:110px">${MIN_OPTS.map(([v,l])=>`<option value="${v}" ${(f.mins||0)===v?'selected':''}>${l}</option>`).join('')}${f.mins&&!MIN_OPTS.some(o=>o[0]===f.mins)?`<option value="${f.mins}" selected>${fmtMins(f.mins)}</option>`:''}</select></div><div class="dchips sm">${W.map((ds,i)=>`<button class="dchip${(f.sched||[]).includes(ds)?' on':''}" data-csch="${f.id}|${ds}" aria-label="${pDay(ds)}">${DN[i]}</button>`).join('')}</div>`:''}</div>`; };
   const S1=L.filter(planned), S2=L.filter(f=>!planned(f)).reverse(), S=[...S1,...S2], show=chAll[area]?S:[...S1,...S2.slice(0,3)];
   return calBox(area,td.length?(left?`Today: ${left} to do`:'Today: all done ✓'):'Nothing planned today')+
   (calOpen[area]?`<section class="card" style="margin-bottom:14px">${calHTML(dot,list)}</section>`:'')+
   `<section class="card" style="margin-bottom:14px"><h2>${AREA[area][0]} ${AREA[area][1]}</h2><div class="row" style="justify-content:space-between;align-items:center;margin:8px 0 4px"><button class="btn ghost small" data-pwk="-1" aria-label="Previous week">‹</button><div style="text-align:center"><b>${pShort(W[0])} – ${pShort(W[6])}</b><div class="muted" style="font-size:13px">${planWk===0?'This week':'Planning ahead'}</div></div><button class="btn ghost small" data-pwk="1" aria-label="Next week">›</button></div>${planWk?`<button class="btn ghost small" data-pwk="0" style="margin-bottom:4px">Back to this week</button>`:''}<p class="muted" style="margin:4px 0 6px">Tap a task to pick the days you’ll do it this week. It then shows on those days in your weekly plan.</p>${show.map(cr).join('')||'<p class="muted">Nothing here yet. Add your tasks below.</p>'}${S.length>S1.length+3?`<button class="btn ghost small" data-call="${area}" style="margin-top:8px">${chAll[area]?'Show less ▴':`Show all ${S.length} ▾`}</button>`:''}</section>`+
-  `<section class="card" style="margin-bottom:14px"><h2>Add a task</h2><div class="row" style="gap:6px;margin-top:6px"><input id="drct" data-pin="1" data-draft="ct" value="${esc(PD.ct)}" maxlength="80" placeholder="${home?'e.g. Clean the oven':area==='care'?'e.g. Moisturise hands':'e.g. 🧠 Read an article'}" style="flex:1;min-width:0"><button class="btn small" data-cadd="${area}">Add</button></div>${chips?`<p class="muted" style="margin:10px 0 4px">Quick adds</p>${chips}`:''}</section>`;
+  `<section class="card" style="margin-bottom:14px"><h2>Add a task</h2><div class="row" style="gap:6px;margin-top:6px"><input id="drct" data-pin="1" data-draft="ct" value="${esc(PD.ct)}" maxlength="80" placeholder="${home?'e.g. Clean the oven':area==='care'?'e.g. Moisturise hands':'e.g. 🧠 Read an article'}" style="flex:1;min-width:0">${minSel('cadd-min')}<button class="btn small" data-cadd="${area}">Add</button></div>${chips?`<p class="muted" style="margin:10px 0 4px">Quick adds</p>${chips}`:''}</section>`;
 }
 let enOpen=false;
 const PT={plan:['📝','Week plan & energy','#e0457b'],college:['🎓','College','#3b82f6'],home:['🏠','Home maintenance','#f2b134'],care:['🧴','Self-care','#ff7a90'],grow:['🌱','Self-improvement','#22a06b'],class:['🧑‍🏫','Classes','#8b5cf6'],sched:['🗓️','Schedule','#6366f1'],fin:['💰','Money','#14b8a6']};
@@ -2674,7 +2696,7 @@ function updateSickMenu(){
   const html=(mine?'<button data-sick="t" data-on="0">🤒 Sick day is on · I’m feeling better</button>':'<button data-sick="t" data-on="1">🤒 Start a sick day</button>')
     +(my_y?'':'<button data-sick="y" data-on="1">🤒 I was sick yesterday too</button>');
   const R=periodRanges(me.uid).find(r=>!r.t), pd=R?Math.max(1,Math.round((new Date(todayStr()+'T12:00')-new Date(R.f+'T12:00'))/864e5)+1):0;
-  const ph=R?`<button data-per="end">🌸 Period is on (day ${pd}) · It has ended</button>`:'<button data-per="start">🌸 I’m on my period</button><button data-per="yday">🌸 It started yesterday</button>';
+  const ph=R?`<button data-per="end">🌸 Period is on (day ${pd}) · It has ended</button>`:'<button data-per="start">🌸 I’m on my period</button><button data-per="yday">🌸 It started yesterday</button>'+(periodJustEnded(me.uid)?'<button data-per="back">🌸 It came back (same period)</button>':'');
   const ph2=ph+'<button data-pmanage="1">🌸 Period dates &amp; cycle</button>';
   if(el.dataset.h!==html+ph2){ el.dataset.h=html+ph2; el.innerHTML=html+ph2; }
 }
@@ -3059,7 +3081,8 @@ function renderToday(){
       ${prev?`<div style="margin-top:10px"><button class="btn small" id="tsame">${sameSleepLabel(prev)}</button></div>`:''}
       <div class="row" style="margin-top:10px"><label>Bed <input type="time" id="tsb" style="width:130px"></label><label>Woke <input type="time" id="tsw" style="width:130px"></label><button class="btn small" id="tsadd">Add</button></div></div>
     <div class="card" style="margin-top:12px"><div class="row" style="gap:14px"><span class="swatch" style="background:${chex}"></span><div><h3>Colour of the day: ${cname}</h3><p class="muted" style="margin:4px 0 0">You’ve found ${n} today.</p></div></div>
-      <div class="row" style="margin-top:12px"><input id="tcf" style="flex:1;min-width:150px" placeholder="e.g. a ${cname.toLowerCase()} door"><button class="btn small" id="tcadd">Add</button></div></div>`;
+      <div class="row" style="margin-top:12px"><input id="tcf" style="flex:1;min-width:150px" placeholder="e.g. a ${cname.toLowerCase()} door" value="${esc(findDraft)}"><label class="btn ghost small" style="cursor:pointer">📷 ${pendingPhoto?'Change':'Photo'}<input id="tcp" type="file" accept="image/*" class="hidden"></label><button class="btn small" id="tcadd">Add</button></div>
+      ${pendingPhoto?`<div><img class="fimg" src="${pendingPhoto}" alt="Photo to add"><button class="btn ghost small" id="tcpx" style="margin-top:6px">Remove photo</button></div>`:''}</div>`;
   const P=$('v-today');
   $('tclose').onclick=()=>setT(false);
   $('qwat').onclick=()=>setWater(waterCount(me.uid,todayStr())+1);
@@ -3068,13 +3091,22 @@ function renderToday(){
   P.querySelectorAll('[data-qen]').forEach(b=>b.onclick=async()=>{ await logEn(+b.dataset.qen,''); toast('Energy logged'); });
   if($('tsame')) $('tsame').onclick=async()=>{ await addSameSleep(); renderToday(); };
   $('tsadd').onclick=async()=>{ await saveSleep($('tsb').value,$('tsw').value); renderToday(); };
-  $('tcadd').onclick=async()=>{ await addFind(cname,$('tcf').value); };
+  $('tcadd').onclick=async()=>{ await addFind(cname,$('tcf').value); renderToday(); };
+  $('tcf').oninput=e=>{ findDraft=e.target.value; };
+  $('tcp').onchange=async e=>{ const f=e.target.files&&e.target.files[0]; if(!f) return;
+    try{ pendingPhoto=await shrinkImage(f); }catch(err){ toast('Could not read that photo'); return; }
+    findDraft=$('tcf').value; renderToday(); };
+  if($('tcpx')) $('tcpx').onclick=()=>{ pendingPhoto=null; findDraft=$('tcf').value; renderToday(); };
   $('tgsave').onclick=()=>saveGood($('tgin').value);
   $('tgin').onkeydown=e=>{ if(e.key==='Enter') $('tgsave').click(); };
   $('tcf').onkeydown=e=>{ if(e.key==='Enter') $('tcadd').click(); };
 }
 $('tedge').onclick=()=>setT(true);
 $('tbg').onclick=()=>setT(false);
+/* swipe the quick add panel to the right to close it */
+(()=>{ const P=$('v-today'); let sx=0, sy=0, ok=false;
+  P.addEventListener('touchstart',e=>{ const t=e.touches[0]; sx=t.clientX; sy=t.clientY; ok=e.touches.length===1&&!(e.target.closest&&e.target.closest('input[type=range],input[type=time],input[type=date],select')); },{passive:true});
+  P.addEventListener('touchend',e=>{ if(!ok||!topen) return; ok=false; const t=e.changedTouches[0], dx=t.clientX-sx, dy=t.clientY-sy; if(dx>70&&Math.abs(dy)<dx*0.6) setT(false); },{passive:true}); })();
 function renderDash(pid){
   const r = readiness();
   const marks = MILESTONES.map(([p,l]) => `<div class="mile ${r>=p?'hit':''}" style="left:${p===100?99.5:p}%"><span style="${p===100?'transform:translateX(-90%)':''}">${l}</span></div>`).join('');
