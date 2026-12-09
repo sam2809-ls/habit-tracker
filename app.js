@@ -133,8 +133,9 @@ function periodCardHTML(pid){
   return out;
 }
 document.addEventListener('click',e=>{
-  const t=e.target.closest&&e.target.closest('[data-per],[data-perjoin],[data-peradd],[data-perdel],[data-pcare],[data-pmanage],[data-pclose]'); if(!t||!me||!profile||!couple) return;
-  if(t.dataset.per) setPeriod(t.dataset.per);
+  const t=e.target.closest&&e.target.closest('[data-per],[data-perjoin],[data-peradd],[data-perdel],[data-pcare],[data-pmanage],[data-pclose],[data-dl]'); if(!t||!me||!profile||!couple) return;
+  if(t.dataset.dl) dayAction(t.dataset.dl,t);
+  else if(t.dataset.per) setPeriod(t.dataset.per);
   else if(t.dataset.perjoin){ const R=periodRanges(me.uid).map(r=>({...r})).sort((a,b)=>a.f<b.f?-1:1), i=R.findIndex(r=>r.f===t.dataset.perjoin); if(i>0){ R[i-1].t=R[i].t||null; R.splice(i,1); savePeriods(R); toast('Joined into one period 🌸'); } }
   else if(t.dataset.peradd) addPeriodDates();
   else if(t.dataset.perdel){ savePeriods(periodRanges(me.uid).filter(r=>r.f!==t.dataset.perdel)); toast('Removed'); }
@@ -202,7 +203,7 @@ function trackScore(uid,starts,dayFn){
   const st=starts.filter(Boolean).sort()[0]; if(!st) return null;
   return avg(D30().filter(d=>d>=st&&!isSick(uid,d)).map(dayFn));
 }
-const spiritDay=(uid,d)=>isPeriod(uid,d)?null:Math.min(1, cnt('prayer_',PRAYERS,uid,d)/5*0.7 + (quranDoc(uid,d)?0.3:0) + (has('prayer_','tahajjud',uid,d)?0.1:0));
+const spiritDay=(uid,d)=>isPeriod(uid,d)?null:Math.min(1, prayW(uid,d)/5*0.7 + (quranDoc(uid,d)?0.3:0) + (has('prayer_','tahajjud',uid,d)?0.1:0));
 const foodDay=(uid,d)=>{ const b=0.8*cnt('meal_',MEALS,uid,d)/3+0.2*cnt('tea_',TEA,uid,d)/2, ws=earliestLog(uid,id=>id.startsWith('water_'));
   return ws&&d>=ws ? 0.75*b+0.25*Math.min(1,waterCount(uid,d)/WATER_N) : b; };
 const sleepDay=(uid,d)=>{ const x=sleepDoc(uid,d); return x?Math.min(1,x.hours/SLEEP_TARGET):0; };
@@ -514,14 +515,26 @@ const TEA=[['morning','Morning tea'],['evening','Evening tea']];
 const lk=(pre,id,uid,d)=>logKey(pre+id,uid,d);
 const has=(pre,id,uid,d)=>logs.has(lk(pre,id,uid,d));
 const cnt=(pre,list,uid,d)=>list.filter(([id])=>has(pre,id,uid,d)).length;
+/* a prayer can be logged on time or late (made up); late still counts as prayed but is graded a little lower */
+const isLate=(pre,id,uid,d)=>{ const v=logs.get(lk(pre,id,uid,d)); return !!(v&&v.late); };
+const LATE_W=0.6;
+const prayW=(uid,d)=>PRAYERS.reduce((a,[id])=>a+(has('prayer_',id,uid,d)?(isLate('prayer_',id,uid,d)?LATE_W:1):0),0);
+let prayDay=0; /* 0 = today, 1 = yesterday (for logging a prayer made up later) */
+const prayDate=()=>prayDay?yesterdayStr():todayStr();
 function fullStreak(pre,list,uid){
   const days=lastDays(60).reverse(); let n=0;
   for(let i=0;i<days.length;i++){ if(isSick(uid,days[i])||(pre==='prayer_'&&isPeriod(uid,days[i]))) continue; if(cnt(pre,list,uid,days[i])===list.length) n++; else if(i===0) continue; else break; }
   return n;
 }
 function listFor(pre,id){ return pre==='meal_'?MEALS:((pre==='tea_'||id==='tahajjud')?null:PRAYERS); }
-async function toggleLog(pre,id){
-  const d=todayStr(), key=lk(pre,id,me.uid,d), list=listFor(pre,id);
+async function cyclePrayer(id,d){
+  const key=lk('prayer_',id,me.uid,d), ref=doc(db,'couples',profile.coupleId,'logs',key), cur=logs.get(key);
+  if(!cur){ const before=cnt('prayer_',PRAYERS,me.uid,d); await setDoc(ref,{habitId:'prayer_'+id,uid:me.uid,date:d}); if(before===PRAYERS.length-1) toast('Alhamdulillah, all five done 🤲'); }
+  else if(!cur.late){ await setDoc(ref,{habitId:'prayer_'+id,uid:me.uid,date:d,late:true}); toast('Marked as prayed late 🕰️ It still counts, just a little less than on time.'); }
+  else await deleteDoc(ref);
+}
+async function toggleLog(pre,id,d0){
+  const d=d0||todayStr(), key=lk(pre,id,me.uid,d), list=listFor(pre,id);
   const ref=doc(db,'couples',profile.coupleId,'logs',key);
   if(logs.has(key)){ await deleteDoc(ref); return; }
   const before = list ? cnt(pre,list,me.uid,d) : -1;
@@ -529,17 +542,17 @@ async function toggleLog(pre,id){
   if(list && before===list.length-1) toast(pre==='meal_' ? 'All three meals done. Well done! 🍽️' : 'Alhamdulillah, all five done today 🤲');
 }
 function togetherRows(pre,list,pid,okIcon){
-  const d=todayStr();
+  const d=pre==='prayer_'?prayDate():todayStr(), isP=pre==='prayer_'&&list===PRAYERS;
   return list.map(([id,label])=>{
-    const a=has(pre,id,me.uid,d), b=pid?has(pre,id,pid,d):false;
+    const a=has(pre,id,me.uid,d), b=pid?has(pre,id,pid,d):false, al=isP&&a&&isLate(pre,id,me.uid,d), bl=isP&&b&&isLate(pre,id,pid,d);
     let st='<span class="st muted" title="Not yet">○</span>';
     if(pid){
       if(a&&b) st=`<span class="st" title="You both did it">${okIcon}</span>`;
       else if(a||b) st='<span class="st" title="Only one of you so far">😢</span>';
     }else if(a) st=`<span class="st">${okIcon}</span>`;
     return `<div class="trow"><span>${label}</span>
-      <button class="tick ${a?'on':''}" style="--c:var(--me)" data-l="${pre}|${id}" aria-label="${label}: ${a?'done, tap to undo':'tap when done'}">${a?'💗':''}</button>
-      <span class="tick ro ${b?'on':''}" style="--c:var(--you)" aria-label="${pid?esc(nameOf(pid)):'Partner'}: ${b?'done':'not yet'}">${b?'💗':''}</span>${st}</div>`;
+      <button class="tick ${a?'on':''}" style="--c:var(--me)" data-l="${pre}|${id}" aria-label="${label}: ${a?(isP?(al?'prayed late, tap to clear':'on time, tap to mark late'):'done, tap to undo'):'tap when done'}">${a?(al?'🕰️':'💗'):''}</button>
+      <span class="tick ro ${b?'on':''}" style="--c:var(--you)" aria-label="${pid?esc(nameOf(pid)):'Partner'}: ${b?(bl?'prayed late':'done'):'not yet'}">${b?(bl?'🕰️':'💗'):''}</span>${st}</div>`;
   }).join('');
 }
 function theadRow(pid){
@@ -556,7 +569,7 @@ function statsCard(uid,color,pre,list,extra){
     <p class="muted" style="margin:0;font-size:14px">Last 7 days</p>
     <div class="heat" style="grid-template-columns:repeat(7,1fr)">${strip}</div></div>`;
 }
-function bindTicks(el){ el.querySelectorAll('[data-l]').forEach(b=>b.onclick=()=>{ const [pre,id]=b.dataset.l.split('|'); toggleLog(pre,id); }); }
+function bindTicks(el){ el.querySelectorAll('[data-l]').forEach(b=>b.onclick=()=>{ const [pre,id]=b.dataset.l.split('|'); if(pre==='prayer_'&&PRAYERS.some(x=>x[0]===id)) cyclePrayer(id,prayDate()); else toggleLog(pre,id,pre==='prayer_'?prayDate():undefined); }); }
 const waitingCardHTML='<div class="card muted">Your partner’s stats will show here once they join.</div>';
 const waitingCardFn=()=>isApart()?'':waitingCardHTML;
 
@@ -564,9 +577,10 @@ function renderPray(pid){
   const host=$('prlog'); if(!host) return;
   const taha=uid=>`<div><span class="big">${lastDays(7).filter(x=>has('prayer_','tahajjud',uid,x)).length}/7</span><small>tahajjud nights</small></div>`;
   host.innerHTML=`
-    <div class="card"><h3>Today’s prayers</h3>
+    <div class="card"><h3>${prayDay?'Yesterday’s prayers':'Today’s prayers'}</h3>
+      <div class="row" style="gap:6px;margin:4px 0 8px"><button class="btn ${prayDay?'ghost':''} small" data-pday="0">Today</button><button class="btn ${prayDay?'':'ghost'} small" data-pday="1">Yesterday</button></div>
       ${isPeriod(me.uid,todayStr())?`<p style="margin:6px 0 8px"><b>🌸 Period mode is on.</b> <span class="muted">Prayers aren’t expected, and your streaks and scores skip these days.</span> <button class="btn ghost small" data-per="end">My period has ended</button></p>`:(periodJustEnded(me.uid)?`<p style="margin:6px 0 8px"><span class="muted">🌸 Period ended. Did it come back?</span> <button class="btn ghost small" data-per="back">It came back</button></p>`:'')}
-      <p class="muted" style="margin:4px 0 8px">Tap your circle when you have prayed. 🥰 means you both prayed, 😢 means only one of you has.</p>
+      <p class="muted" style="margin:4px 0 8px">Tap your circle once for 💗 prayed on time, again for 🕰️ prayed late (made up), and a third time to clear it. Late still counts as prayed, but scores a bit less than on time. Use “Yesterday” to add one you forgot to log. 🥰 means you both prayed, 😢 means only one of you has.</p>
       ${theadRow(pid)}${togetherRows('prayer_',PRAYERS,pid,'🥰')}
       <p class="muted" style="margin:14px 0 0">Extra</p>
       ${togetherRows('prayer_',NAFL,pid,'🥰')}
@@ -576,6 +590,7 @@ function renderPray(pid){
     <button class="btn ghost" id="qopen" style="margin-top:14px;width:100%">📖 Open Quran &amp; duas</button>
     <p class="muted" style="margin-top:12px">Prayers and Quran count toward your readiness bar, and they fill your characters’ world with light, or let the darkness in when you miss them.</p>`;
   bindTicks(host);
+  host.querySelectorAll('[data-pday]').forEach(b=>b.onclick=()=>{ prayDay=+b.dataset.pday; renderPray(pid); });
   $('qopen').onclick=()=>setQ(true);
 }
 const teaStat=uid=>`<div><span class="big">${lastDays(7).reduce((a,x)=>a+cnt('tea_',TEA,uid,x),0)}/14</span><small>teas this week</small></div>`;
@@ -3107,6 +3122,70 @@ $('tbg').onclick=()=>setT(false);
 (()=>{ const P=$('v-today'); let sx=0, sy=0, ok=false;
   P.addEventListener('touchstart',e=>{ const t=e.touches[0]; sx=t.clientX; sy=t.clientY; ok=e.touches.length===1&&!(e.target.closest&&e.target.closest('input[type=range],input[type=time],input[type=date],select')); },{passive:true});
   P.addEventListener('touchend',e=>{ if(!ok||!topen) return; ok=false; const t=e.changedTouches[0], dx=t.clientX-sx, dy=t.clientY-sy; if(dx>70&&Math.abs(dy)<dx*0.6) setT(false); },{passive:true}); })();
+
+/* ---------- today's load, plan my day, end-of-day kindness ----------
+   Everything here is worked out on each phone from data that is already synced, so it adds NO Firebase writes.
+   A write only happens when someone taps a button (tick an item, send a nudge, move tasks to tomorrow). */
+let dpOpen=false;
+function dayLoad(uid,ds){
+  const rows=[];
+  fun.forEach(f=>{ if(f.by!==uid) return;
+    if(f.kind==='task'&&f.date&&(f.date===ds||(f.date<ds&&!f.done))) rows.push({id:f.id,k:'task',t:f.text,m:f.mins||0,done:!!f.done,over:f.date<ds,o:f.date<ds?0:1});
+    else if(f.kind==='class'&&f.date===ds) rows.push({id:f.id,k:'class',t:(f.title||'Class')+(f.student?' ('+f.student+')':''),m:Number(f.mins)||60,done:!!f.done,time:f.time||'',o:3});
+    else if(f.kind==='chore'&&(f.sched||[]).includes(ds)) rows.push({id:f.id,k:'chore',t:f.title,m:f.mins||0,done:(f.ld||[]).includes(ds),o:2,ico:(AREA[f.area]||AREA.home)[0]});
+  });
+  const left=rows.filter(r=>!r.done);
+  return {rows,total:rows.length,done:rows.length-left.length,left:left.length,mins:left.reduce((a,r)=>a+r.m,0),unk:left.filter(r=>!r.m).length};
+}
+const clockM=m=>new Date(2000,0,1,Math.floor(m/60)%24,m%60).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
+const hhmm=t=>{ const r=/^(\d{1,2}):(\d{2})/.exec(t||''); return r?(+r[1])*60+(+r[2]):null; };
+function dayPlan(rows){
+  const now=new Date(); let cur=Math.ceil((now.getHours()*60+now.getMinutes())/5)*5;
+  const fixed=rows.filter(r=>!r.done&&r.k==='class'&&hhmm(r.time)!=null).sort((a,b)=>hhmm(a.time)-hhmm(b.time));
+  const flex=rows.filter(r=>!r.done&&!fixed.includes(r)).sort((a,b)=>a.o-b.o), out=[];
+  const place=r=>{ const len=r.m||15; out.push({...r,start:cur,len,est:!r.m}); cur+=len; };
+  fixed.forEach(c=>{ const st=hhmm(c.time), len=c.m||60;
+    while(flex.length){ const i=flex.findIndex(r=>(r.m||15)<=st-cur); if(i<0) break; place(flex.splice(i,1)[0]); }
+    out.push({...c,start:st,len,est:false,fixed:true}); cur=Math.max(cur,st+len); });
+  flex.forEach(place);
+  return {items:out,end:cur};
+}
+function dayCardHTML(pid){
+  const ds=todayStr(), mine=dayLoad(me.uid,ds), theirs=pid?dayLoad(pid,ds):null, hr=new Date().getHours();
+  if(!mine.total&&!(theirs&&theirs.total)) return '';
+  const col=['var(--me)','var(--you)'];
+  const line=(u,L,i)=>{ if(!L.total) return `<div style="margin:8px 0"><b>${esc(nameOf(u))}</b> <span class="muted">has nothing planned today</span></div>`;
+    const pc=Math.round(L.done/L.total*100);
+    return `<div style="margin:10px 0"><div style="display:flex;justify-content:space-between;gap:8px"><b>${esc(nameOf(u))}${u===me.uid?' <span class="tag">you</span>':''}</b><span>${L.done} of ${L.total} done</span></div>
+      <div class="bar" style="margin:4px 0"><span class="b" style="flex:1"><i style="width:${pc}%;background:${col[i]}"></i></span></div>
+      <small class="muted">${L.left?`${L.left} left${L.mins?` · about ${fmtMins(L.mins)}`:''}${L.unk?` (${L.unk} without a time)`:''}`:'All done 🎉'}</small></div>`; };
+  const sent=k=>{ try{ return !!localStorage.getItem('rr_dn_'+ds+k); }catch(e){ return false; } };
+  const btn=(k,label)=>sent(k)?`<small class="muted">Sent 💗</small>`:`<button class="btn ghost small" data-dl="${k}">${label}</button>`;
+  let note='';
+  if(hr>=18){
+    if(theirs&&theirs.left>0) note+=`<p style="margin:8px 0 6px"><b>💗 ${esc(nameOf(pid))} still has ${theirs.left} thing${theirs.left>1?'s':''} left today.</b> <span class="muted">If today was heavy, a little kindness helps.</span></p><div class="row" style="gap:6px;flex-wrap:wrap">${btn('easy','Take it easy 💗')}${btn('help','Need my help?')}</div>`;
+    if(mine.left>0) note+=`<p style="margin:10px 0 6px"><b>🌙 ${mine.left} left for you tonight.</b> <span class="muted">It’s okay to leave the rest for tomorrow.</span></p>${mine.rows.some(r=>!r.done&&r.k==='task')?`<button class="btn ghost small" data-dl="move">Move my tasks to tomorrow</button>`:''}`;
+  }
+  let plan='';
+  if(dpOpen&&mine.left){ const P=dayPlan(mine.rows), over=P.end>23*60;
+    plan=`<div style="margin-top:12px;border-top:1px solid var(--line);padding-top:10px"><b>🗓️ Plan for the rest of today</b>
+      ${P.items.map(r=>`<div class="trow" style="grid-template-columns:78px 1fr auto;align-items:center"><small class="muted">${clockM(r.start)}</small><span>${r.k==='class'?'🎓':r.k==='chore'?(r.ico||'🏠'):'📝'} ${esc(r.t)} <small class="muted">· ${r.est?'~':''}${fmtMins(r.len)}${r.over?' · from earlier':''}</small></span><button class="tick" style="--c:var(--me)" data-dl="done" data-k="${r.k}" data-id="${r.id}" aria-label="Mark done: ${esc(r.t)}"></button></div>`).join('')}
+      <p style="margin:8px 0 0;font-size:14px;color:${over?'#e5484d':'#1f9d8f'}">${over?`That would run until about ${clockM(P.end)}. Maybe move something to tomorrow.`:`Done by about ${clockM(P.end)} if you go in this order.`}</p><small class="muted">Items without a time are guessed at 15m (~). Set a time on them to make this accurate.</small></div>`; }
+  return `<section class="card" style="margin-bottom:14px" aria-label="Today's tasks"><h3 style="margin:0">Today’s tasks</h3>${line(me.uid,mine,0)}${theirs?line(pid,theirs,1):''}${note}
+    ${mine.left?`<button class="btn ghost small" style="margin-top:10px" data-dl="plan">${dpOpen?'Hide plan':'🗓️ Plan my day'}</button>`:''}${plan}</section>`;
+}
+async function dayAction(a,t){
+  const ds=todayStr(), pid=partnerId();
+  if(a==='plan'){ dpOpen=!dpOpen; render(); return; }
+  if(a==='easy'||a==='help'){ if(!pid) return; try{ localStorage.setItem('rr_dn_'+ds+a,'1'); }catch(e){}
+    await sendNudge(pid, a==='easy'?'Take it easy today. The rest can wait until tomorrow 💗':'Need my help with anything today? 🤍'); render(); return; }
+  if(a==='move'){ const rows=dayLoad(me.uid,ds).rows.filter(r=>!r.done&&r.k==='task'); if(!rows.length) return;
+    await Promise.all(rows.map(r=>updateDoc(pRef(r.id),{date:pdate(ds,1)}))); toast('Moved to tomorrow 🌙 Rest well.'); return; }
+  if(a==='done'){ const id=t.dataset.id, k=t.dataset.k, f=fun.find(x=>x.id===id); if(!f||f.by!==me.uid) return;
+    if(k==='task') await updateDoc(pRef(id),{done:true,doneOn:ds});
+    else if(k==='class') await updateDoc(pRef(id),{done:true});
+    else if(k==='chore') await updateDoc(pRef(id),{ld:[...new Set([...(f.ld||[]),ds])].sort()}); }
+}
 function renderDash(pid){
   const r = readiness();
   const marks = MILESTONES.map(([p,l]) => `<div class="mile ${r>=p?'hit':''}" style="left:${p===100?99.5:p}%"><span style="${p===100?'transform:translateX(-90%)':''}">${l}</span></div>`).join('');
@@ -3138,6 +3217,7 @@ function renderDash(pid){
     ${statusHTML(pid)}
     ${sickCardHTML(pid)}
     ${periodCardHTML(pid)}
+    ${dayCardHTML(pid)}
     <section class="card road" aria-label="Getting ready for marriage progress">
       <div class="row" style="justify-content:space-between;align-items:flex-end">
         <h2>${isApart()?'My road to ready':'Getting ready for marriage'}</h2>
