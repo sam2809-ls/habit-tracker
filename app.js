@@ -969,6 +969,7 @@ async function saveQuick(emoji,text){
   await addDoc(collection(cref(),'fun'),{kind:'quick',uid:me.uid,emoji:(emoji||'').trim()||'💭',text:text.trim()});
   toast('Saved as a quick option');
 }
+let statusOpen=false;
 function statusHTML(pid){
   const mine=statusOf(me.uid), theirs=pid?statusOf(pid):null;
   const quick=fun.filter(f=>f.kind==='quick'&&f.uid===me.uid);
@@ -977,18 +978,20 @@ function statusHTML(pid){
   return `<div class="card" style="margin-bottom:14px"><h3>What we’re up to</h3>
     ${pid?bub(pid,theirs,'in','var(--you)'):''}
     ${bub(me.uid,mine,'out','var(--me)')}
-    <p class="muted" style="margin:14px 0 0;font-size:14px">Tell ${pid?esc(nickOf(pid)):'your partner'} what you’re doing now:</p>
+    <div style="margin-top:10px"><button class="btn ghost small" id="stog" aria-expanded="${statusOpen}">${statusOpen?'Close ▴':'Change what I’m up to ▾'}</button></div>
+    ${statusOpen?`<p class="muted" style="margin:12px 0 0;font-size:14px">Tell ${pid?esc(nickOf(pid)):'your partner'} what you’re doing now:</p>
     <div class="chips">${STATUS_PRESETS.map(([e,t])=>`<button class="chip" data-ne="${e}" data-nt="${esc(t)}">${e} ${esc(t)}</button>`).join('')}
       ${quick.map(q=>`<span class="quick"><button class="chip" data-ne="${esc(q.emoji)}" data-nt="${esc(q.text)}">${esc(q.emoji)} ${esc(q.text)}</button><button class="x" data-qx="${q.id}" aria-label="Remove quick option">×</button></span>`).join('')}</div>
     <div class="row" style="margin-top:10px"><input id="ne" style="width:64px;text-align:center" placeholder="😊" aria-label="Emoji" maxlength="8">
       <input id="nw" style="flex:1;min-width:160px" placeholder="Something else, e.g. making biryani">
-      <button class="btn small" id="nset">Set</button><button class="btn ghost small" id="nsave">Save as quick option</button>${mine?'<button class="btn ghost small" id="nclr">Clear</button>':''}</div></div>`;
+      <button class="btn small" id="nset">Set</button><button class="btn ghost small" id="nsave">Save as quick option</button>${mine?'<button class="btn ghost small" id="nclr">Clear</button>':''}</div>`:''}</div>`;
 }
 function bindStatus(){
-  const el=$('v-dash'); if(!$('nset')) return;
-  el.querySelectorAll('[data-ne]').forEach(b=>b.onclick=()=>setNow(b.dataset.ne,b.dataset.nt));
+  const el=$('v-dash'); if($('stog')) $('stog').onclick=()=>{ statusOpen=!statusOpen; renderDash(partnerId()); };
+  if(!$('nset')) return;
+  el.querySelectorAll('[data-ne]').forEach(b=>b.onclick=()=>{ statusOpen=false; setNow(b.dataset.ne,b.dataset.nt); });
   el.querySelectorAll('[data-qx]').forEach(b=>b.onclick=()=>deleteDoc(doc(cref(),'fun',b.dataset.qx)));
-  $('nset').onclick=async()=>{ await setNow($('ne').value,$('nw').value); };
+  $('nset').onclick=async()=>{ statusOpen=false; await setNow($('ne').value,$('nw').value); };
   $('nw').onkeydown=e=>{ if(e.key==='Enter') $('nset').click(); };
   $('nsave').onclick=async()=>{ await saveQuick($('ne').value,$('nw').value); };
   if($('nclr')) $('nclr').onclick=clearNow;
@@ -3261,6 +3264,23 @@ async function dayAction(a,t){
     else if(k==='chore') await updateDoc(pRef(id),{ld:[...new Set([...(f.ld||[]),ds])].sort()});
     syncPlanSheet(pid); }
 }
+/* ---------- today's 5 wins (worked out on the phone from data already synced: no writes) ---------- */
+const careWin=(uid,d)=>fun.some(f=>f.kind==='chore'&&f.by===uid&&f.area==='care'&&(f.ld||[]).includes(d));
+function winsOf(uid,d){
+  const sl=sleepDoc(uid,d), hrs=sl&&Number(sl.hours)||0, m=cnt('meal_',MEALS,uid,d), pr=cnt('prayer_',PRAYERS,uid,d), L=dayLoad(uid,d), per=isPeriod(uid,d);
+  return [
+    {ic:'😴',t:'Sleep',v:hrs?`${Math.round(hrs*10)/10}h`:'–',ok:hrs>=7},
+    {ic:'🍽️',t:'Meals',v:`${m}/${MEALS.length}`,ok:m>=MEALS.length},
+    per?{ic:'🌸',t:'Prayers',v:'resting',ok:true,rest:true}:{ic:'🤲',t:'Prayers',v:`${pr}/${PRAYERS.length}`,ok:pr>=PRAYERS.length},
+    {ic:'🧴',t:'Self-care',v:careWin(uid,d)?'✓':'–',ok:careWin(uid,d)},
+    {ic:'✅',t:'Things done',v:L.total?`${L.done}/${L.total}`:'–',ok:L.total>0&&L.left===0}];
+}
+function winsHTML(pid){
+  const d=todayStr(), row=u=>{ const W=winsOf(u,d), n=W.filter(w=>w.ok).length;
+    return `<div style="margin:10px 0 0"><div style="display:flex;justify-content:space-between;gap:8px"><b>${esc(nickOf(u))}${u===me.uid?' <span class="tag">you</span>':''}</b><small class="muted">${n} of 5 wins</small></div>
+      <div class="chips" style="margin-top:6px">${W.map(w=>`<span class="chip ${w.ok?'on':''}" style="cursor:default" title="${esc(w.t)}" aria-label="${esc(w.t)}: ${esc(w.v)}${w.ok?', done':''}">${w.ic} ${esc(w.v)}${w.ok&&!w.rest?' ✓':''}</span>`).join('')}</div></div>`; };
+  return `<section class="card" style="margin-bottom:14px" aria-label="Today's five wins"><h3 style="margin:0">Today’s 5 wins</h3><small class="muted">Sleep 7h+ · all meals · all prayers · self-care · everything on today’s list</small>${row(me.uid)}${pid?row(pid):''}</section>`;
+}
 function renderDash(pid){
   syncPlanSheet(pid);
   const r = readiness();
@@ -3293,6 +3313,7 @@ function renderDash(pid){
     ${statusHTML(pid)}
     ${sickCardHTML(pid)}
     ${periodCardHTML(pid)}
+    ${winsHTML(pid)}
     <section class="card road" aria-label="Getting ready for marriage progress">
       <div class="row" style="justify-content:space-between;align-items:flex-end">
         <h2>${isApart()?'My road to ready':'Getting ready for marriage'}</h2>
