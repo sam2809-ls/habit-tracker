@@ -1643,7 +1643,7 @@ const PRE={home:['Do the laundry','Clean the bathroom','Change bedsheets','Take 
   grow:['🧠 Read 10 pages','🧠 Journal','🧠 Meditate','🧠 Learn something new','🧠 Practise a skill','💪 Walk 20 min','💪 Stretch','💪 Workout','💪 Yoga']};
 
 /* ---- classes (students), weekly study goals, daily minimum ---- */
-let PK={s:'',j:'',d:'',m:'',l:'60',r:'1',as:'',ag:'',at:'',rt:'',rn:'3'};
+let PK={s:'',j:'',d:'',m:'',l:'60',r:'1',as:'',ag:'',at:'',rt:'',rn:'3',qa:'care',qd:'0',qt:'',qm:'0'};
 const kin=(k,ph,x='')=>`<input id="k-${k}" data-pin="1" data-kin="${k}" value="${esc(PK[k])}" placeholder="${ph}" aria-label="${ph}" ${x}>`;
 const classRow=(f,del)=>`<div class="ptask${f.done?' done':''}"><button class="pchk" data-ktog="${f.id}" aria-label="${f.done?'Mark as not taken':'Mark as taken'}">${f.done?'☑':'☐'}</button><span class="ptxt">🧑‍🏫 <b>${esc(f.time||'')}</b>${f.mins?` <span class="muted">(${f.mins} min)</span>`:''} ${esc(f.student||'')}${f.title?' · '+esc(f.title):''}</span>${del?`<button class="pdel" data-kdel="${f.id}" aria-label="Delete class">✕</button>`:''}</div>`;
 const topicRow=([g,t,i])=>`<div class="ptask${t.done?' done':''}"><button class="pchk" data-atog="${g.id}|${i}" aria-label="${t.done?'Mark as not done':'Mark as done'}">${t.done?'☑':'☐'}</button><span class="ptxt">📚 ${esc(g.subject)}: ${esc(t.t)}</span></div>`;
@@ -1937,10 +1937,10 @@ function enHTML(){ const t0=todayStr(), ds=enDay(), isT=ds===t0, sl=sleepDoc(me.
 async function addDeadline(){ const t=PD.dt.trim(); if(!t||!PD.dd){ toast('Add a title and a date'); return; }
   const d={kind:'deadline',by:me.uid,title:t.slice(0,120),course:PD.dc.trim().slice(0,60),date:PD.dd,done:false,doneOn:null,at:Date.now()}; PD.dt=PD.dc=PD.dd=''; calSel=''; planSig=''; renderPlan(); toast('Deadline added ✓');
   try{ await addDoc(collection(cref(),'fun'),d); }catch(e){ console.error(e); toast('Couldn’t save the deadline. Check your connection and try again.'); } }
-async function addChore(area,title,mins){ title=(title||'').trim(); if(!title) return;
+async function addChore(area,title,mins,day){ title=(title||'').trim(); if(!title) return;
   if(!mins){ const p=parseMins(title); if(p&&p.text){ title=p.text; mins=p.n; } }
   mins=Number(mins)>0?Number(mins):0;
-  try{ const r=await addDoc(collection(cref(),'fun'),{kind:'chore',by:me.uid,area,title:title.slice(0,80),sched:[],ld:[],at:Date.now(),...(mins?{mins}:{})}); chOpen=r.id; }catch(e){ console.error(e); toast('Couldn’t save that. Check your connection and try again.'); } planSig=''; renderPlan(); }
+  try{ const r=await addDoc(collection(cref(),'fun'),{kind:'chore',by:me.uid,area,title:title.slice(0,80),sched:day?[day]:[],ld:[],at:Date.now(),...(mins?{mins}:{})}); if(!day) chOpen=r.id; }catch(e){ console.error(e); toast('Couldn’t save that. Check your connection and try again.'); } planSig=''; renderPlan(); }
 const pTaskRow=f=>`<div class="ptask${f.done?' done':''}"><button class="pchk" data-ptog="${f.id}" aria-label="${f.done?'Mark as not done':'Mark as done'}">${f.done?'☑':'☐'}</button><span class="ptxt">${esc(f.text)}${f.from&&f.date&&f.from!==f.date?` <small class="muted">↪ from ${pShort(f.from)}</small>`:''}${f.mins?` <small class="muted">· ${fmtMins(f.mins)}</small>`:''}</span><button class="pmv" data-pmin="${f.id}" aria-label="Set how long it takes" title="How long?">⏱</button>${f.date?'':`<button class="pmv" data-ptoday="${f.id}" aria-label="Move to today" title="Move to today">📅</button>`}<button class="pdel" data-pdel="${f.id}" aria-label="Delete">✕</button></div>`;
 const pAddRow=(sc,date,ph)=>`<div class="row" style="gap:6px;margin-top:8px"><input id="pin${sc}-${date||'errand'}" data-pin="1" maxlength="200" placeholder="${ph}" aria-label="${ph}" style="flex:1;min-width:0">${minSel('pmin')}<button class="btn small" data-padd="${date}">Add</button></div>`;
 /* ---------- my routines: simple weekly targets (e.g. "Publish 2 KDP planners"), counted per week ---------- */
@@ -1985,6 +1985,9 @@ function planBind(root){
   root.querySelectorAll('[data-cadd]').forEach(b=>b.onclick=()=>{ if(!PD.ct.trim()){ toast('Add a name first'); return; } const t=PD.ct, ms=root.querySelector('.cadd-min'), m=ms?+ms.value:0; PD.ct=''; planSig=''; renderPlan(); addChore(b.dataset.cadd,t,m); });
   root.querySelectorAll('[data-draft]').forEach(i=>{ i.oninput=()=>{ PD[i.dataset.draft]=i.value; }; i.onkeydown=e=>{ if(e.key==='Enter'){ e.preventDefault(); const b=root.querySelector(i.dataset.draft[0]==='d'?'[data-dadd]':'[data-cadd]'); if(b) b.click(); } }; });
   root.querySelectorAll('[data-kin]').forEach(i=>i.oninput=i.onchange=()=>{ PK[i.dataset.kin]=i.value; });
+  root.querySelectorAll('[data-qrefresh]').forEach(i=>i.addEventListener('change',()=>{ planSig=''; renderPlan(); }));
+  root.querySelectorAll('[data-qlpick]').forEach(b=>b.onclick=()=>{ schedChore(b.dataset.qlpick,pdate(todayStr(),+PK.qd||0),true); toast('Added to '+(PK.qd==='1'?'tomorrow':'today')+' 🌿'); });
+  root.querySelectorAll('[data-qladd]').forEach(b=>b.onclick=addFromLists);
   root.querySelectorAll('[data-kadd]').forEach(b=>b.onclick=addClass);
   root.querySelectorAll('[data-radd]').forEach(b=>b.onclick=addRoutine);
   root.querySelectorAll('[data-skind]').forEach(b=>b.onclick=()=>{ stressKind=stressKind===b.dataset.skind?'':b.dataset.skind; renderPlan(); });
@@ -2076,6 +2079,18 @@ function planBind(root){
 }
 function tomorrowHTML(){ const tm=pdate(todayStr(),1), L=myTasks().filter(f=>f.date===tm), X=choresOn(null,tm), K=xOn(tm), S=schedItems(me.uid,tm,true).filter(x=>x.id), n=L.length+X.length+K.n+S.length;
   return `<section class="card" style="margin-bottom:14px" aria-label="Tomorrow"><div class="row" style="justify-content:space-between;align-items:center"><h2>🌅 Tomorrow</h2><span class="muted">${pDay(tm)}${n?' · '+n:''}</span></div>${S.length?S.map(x=>schLine(x,false)).join(''):''}${L.map(pTaskRow).join('')}${X.map(f=>chRow(f,tm)).join('')}${K.html}${n?'':'<p class="muted" style="margin:6px 0 0">Nothing planned yet.</p>'}${pAddRow('t',tm,'Add something for tomorrow…')}</section>`; }
+/* one small card in the Today planner to add from the Home / Self-care / Self-improvement lists */
+function listsAddHTML(){
+  const day=pdate(todayStr(),+PK.qd||0), A=AREA[PK.qa]?PK.qa:'care';
+  const have=myDocs('chore').filter(f=>f.area===A&&!(f.sched||[]).includes(day)).sort((a,b)=>(a.title||'').localeCompare(b.title||'')).slice(0,8);
+  return `<section class="card" style="margin-bottom:14px" aria-label="Add from my lists"><h2>➕ Add from my lists</h2>
+    <div class="row" style="gap:6px;margin-top:6px;flex-wrap:nowrap"><select data-kin="qa" data-qrefresh aria-label="Which list" style="flex:1;min-width:0">${Object.keys(AREA).map(k=>`<option value="${k}"${A===k?' selected':''}>${AREA[k][0]} ${AREA[k][1]}</option>`).join('')}</select>
+      <select data-kin="qd" data-qrefresh aria-label="Which day" style="width:auto"><option value="0"${PK.qd!=='1'?' selected':''}>Today</option><option value="1"${PK.qd==='1'?' selected':''}>Tomorrow</option></select></div>
+    ${have.length?`<div class="chips" style="margin-top:8px">${have.map(f=>`<button class="chip" data-qlpick="${f.id}">＋ ${esc(f.title)}${f.mins?` · ${fmtMins(f.mins)}`:''}</button>`).join('')}</div>`:`<p class="muted" style="margin:8px 0 0;font-size:14px">Nothing saved in this list yet, or it’s all on that day.</p>`}
+    <div class="row" style="gap:6px;margin-top:8px;flex-wrap:nowrap">${kin('qt','Or add a new one…','maxlength="80" style="flex:1;min-width:0"')}<select data-kin="qm" aria-label="How long will it take?" style="max-width:92px">${MIN_OPTS.map(([v,l])=>`<option value="${v}"${+PK.qm===v?' selected':''}>${l}</option>`).join('')}</select><button class="btn small" data-qladd>Add</button></div></section>`;
+}
+async function addFromLists(){ const t=(PK.qt||'').trim(); if(!t){ toast('Type what you want to add first'); return; }
+  const day=pdate(todayStr(),+PK.qd||0), title=t; PK.qt=''; await addChore(PK.qa,title,+PK.qm||0,day); toast('Added to '+(PK.qd==='1'?'tomorrow':'today')+' 🌿'); }
 function planTodayHTML(sc){
   const t=todayStr(), L=myTasks().filter(f=>f.date===t), X=choresOn(null,t), K=xOn(t), n=L.length+X.length+K.n, dn=L.filter(f=>f.done).length+X.filter(f=>choreDone(f,t)).length+K.dn;
   return `<section class="card" style="margin-bottom:14px" aria-label="Today's tasks"><div class="row" style="justify-content:space-between;align-items:center"><h2>📝 Today</h2><span class="muted">${n?`${dn}/${n} done`:'Nothing planned yet'}</span></div>${loadLine(t)}${L.map(pTaskRow).join('')}${X.map(f=>chRow(f,t)).join('')}${K.html}${examLine()}${enQuick()}${pAddRow(sc,t,'Add something for today…')}</section>`;
@@ -2196,7 +2211,7 @@ function renderPlan(){
   const el=$('planbody'); if(!el||!me) return;
   const dia=planTab==='diary', pt=dia?null:PT[planTab], head=dia?`<b style="flex:1;font-size:19px">📔 Diary</b>`:pt?`<button class="btn ghost small" data-ptab="diary" aria-label="Back to diary">‹</button><b style="flex:1;font-size:17px">${pt[0]} ${pt[1]}</b>`:`<b style="flex:1;font-size:19px">📝 Today</b>`;
   const html=`<section class="card" style="margin-bottom:14px;position:sticky;top:0;z-index:2"><div class="row" style="gap:8px;flex-wrap:nowrap;align-items:center">${head}<button class="btn ghost small" data-pback aria-label="Close planner">✕</button></div></section>`+
-    (dia?`<p class="muted" style="margin:0 2px 12px">Everything in one place ✨</p>`+planGrid():!pt?planTodayHTML('m')+tomorrowHTML()+errandsHTML()+carryNote():planTab==='college'?acadHTML()+collegeHTML():planTab==='class'?classHTML():planTab==='sched'?schedHTML():planTab==='fin'?finPage():planTab==='good'?goodHTML():planTab==='stress'?stressHTML():['home','care','grow'].includes(planTab)?choreHTML(planTab):energyBox()+dailyHTML()+routinesHTML()+planWeekHTML());
+    (dia?`<p class="muted" style="margin:0 2px 12px">Everything in one place ✨</p>`+planGrid():!pt?planTodayHTML('m')+listsAddHTML()+tomorrowHTML()+errandsHTML()+carryNote():planTab==='college'?acadHTML()+collegeHTML():planTab==='class'?classHTML():planTab==='sched'?schedHTML():planTab==='fin'?finPage():planTab==='good'?goodHTML():planTab==='stress'?stressHTML():['home','care','grow'].includes(planTab)?choreHTML(planTab):energyBox()+dailyHTML()+routinesHTML()+planWeekHTML());
   setPlanHTML(el,html);
 }
 /* finished tasks are deleted 7 days after you ticked them (checked once per day, mine only) */
