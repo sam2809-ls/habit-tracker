@@ -576,19 +576,20 @@ const waitingCardFn=()=>isApart()?'':waitingCardHTML;
 function renderPray(pid){
   const host=$('prlog'); if(!host) return;
   const taha=uid=>`<div><span class="big">${lastDays(7).filter(x=>has('prayer_','tahajjud',uid,x)).length}/7</span><small>tahajjud nights</small></div>`;
-  host.innerHTML=`
+  const html=`
     <div class="card"><h3>${prayDay?'Yesterday’s prayers':'Today’s prayers'}</h3>
       <div class="row" style="gap:6px;margin:4px 0 8px"><button class="btn ${prayDay?'ghost':''} small" data-pday="0">Today</button><button class="btn ${prayDay?'':'ghost'} small" data-pday="1">Yesterday</button></div>
       ${isPeriod(me.uid,todayStr())?`<p style="margin:6px 0 8px"><b>🌸 Period mode is on.</b> <span class="muted">Prayers aren’t expected, and your streaks and scores skip these days.</span> <button class="btn ghost small" data-per="end">My period has ended</button></p>`:(periodJustEnded(me.uid)?`<p style="margin:6px 0 8px"><span class="muted">🌸 Period ended. Did it come back?</span> <button class="btn ghost small" data-per="back">It came back</button></p>`:'')}
-      <p class="muted" style="margin:4px 0 8px">Tap your circle once for 💗 prayed on time, again for 🕰️ prayed late (made up), and a third time to clear it. Late still counts as prayed, but scores a bit less than on time. Use “Yesterday” to add one you forgot to log. 🥰 means you both prayed, 😢 means only one of you has.</p>
       ${theadRow(pid)}${togetherRows('prayer_',PRAYERS,pid,'🥰')}
+      <small class="muted" style="display:block;margin-top:8px;font-size:12px">💗 on time · 🕰️ late · tap again to clear · 🥰 both prayed</small>
       <p class="muted" style="margin:14px 0 0">Extra</p>
       ${togetherRows('prayer_',NAFL,pid,'🥰')}
     </div>
     <div class="grid2" style="margin-top:14px">${statsCard(me.uid,'var(--me)','prayer_',PRAYERS,taha(me.uid))}
       ${pid?statsCard(pid,'var(--you)','prayer_',PRAYERS,taha(pid)):waitingCardFn()}</div>
     <button class="btn ghost" id="qopen" style="margin-top:14px;width:100%">📖 Open Quran &amp; duas</button>
-    <p class="muted" style="margin-top:12px">Prayers and Quran count toward your readiness bar, and they fill your characters’ world with light, or let the darkness in when you miss them.</p>`;
+    <small class="muted" style="display:block;margin-top:12px;font-size:12px">Prayers and Quran feed your readiness bar and your characters’ world.</small>`;
+  if(host.__h===html) return; const sc=window.scrollY; host.__h=html; host.innerHTML=html; window.scrollTo(0,sc);
   bindTicks(host);
   host.querySelectorAll('[data-pday]').forEach(b=>b.onclick=()=>{ prayDay=+b.dataset.pday; renderPray(pid); });
   $('qopen').onclick=()=>setQ(true);
@@ -1217,13 +1218,13 @@ function nudgeHTML(pid){
     ? `<div class="bubble out" style="--c:var(--me)"><textarea id="nt" placeholder="Write something sweet for ${esc(nickOf(pid))}">${esc(nudgeText)}</textarea></div>`
     : `<div class="bubble out" style="--c:var(--me)"><small>You to ${esc(nickOf(pid))}</small><p>${auto?esc(auto):`${esc(nickOf(pid))} is all caught up for now 🥰 You can still send a little message.`}</p></div>`;
   return `${inc.length?`<div class="card" style="margin-bottom:14px"><h3>From ${esc(nickOf(partnerId()))}</h3>${incoming}</div>`:''}
-    <div class="card" style="margin-bottom:14px"><h3>A little nudge for ${esc(nickOf(pid))}</h3>
+    <div class="card" style="margin-bottom:14px"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><h3 style="margin:0">A little nudge for ${esc(nickOf(pid))}</h3>${taskHeadHTML(pid)}</div>
       ${bubble}
       <div class="row" style="margin-top:12px;justify-content:flex-end">
         ${(!nudgeCustom&&auto)?'<button class="btn ghost small" id="nn">Another one</button>':''}
         <button class="btn ghost small" id="nc">${nudgeCustom?(auto?'Use a suggested message':'Cancel'):'Write my own'}</button>
         ${(nudgeCustom||auto)?'<button class="btn small" id="ns">Send 💌</button>':''}
-      </div>${sentLine}${taskCountsLine(pid)}</div>`;
+      </div>${sentLine}</div>`;
 }
 function bindNudges(){
   const pid=partnerId(); if(!pid) return;
@@ -2127,8 +2128,9 @@ function choreHTML(area){
   `<section class="card" style="margin-bottom:14px"><h2>Add a task</h2><div class="row" style="gap:6px;margin-top:6px"><input id="drct" data-pin="1" data-draft="ct" value="${esc(PD.ct)}" maxlength="80" placeholder="${home?'e.g. Clean the oven':area==='care'?'e.g. Moisturise hands':'e.g. 🧠 Read an article'}" style="flex:1;min-width:0">${minSel('cadd-min')}<button class="btn small" data-cadd="${area}">Add</button></div>${chips?`<p class="muted" style="margin:10px 0 4px">Quick adds</p>${chips}`:''}</section>`;
 }
 let enOpen=false;
-const PT={plan:['📝','Week plan & energy','#e0457b'],college:['🎓','College','#3b82f6'],home:['🏠','Home maintenance','#f2b134'],care:['🧴','Self-care','#ff7a90'],grow:['🌱','Self-improvement','#22a06b'],class:['🧑‍🏫','Classes','#8b5cf6'],sched:['🗓️','Schedule','#6366f1'],fin:['💰','Money','#14b8a6']};
+const PT={plan:['📝','Week plan & energy','#e0457b'],college:['🎓','College','#3b82f6'],home:['🏠','Home maintenance','#f2b134'],care:['🧴','Self-care','#ff7a90'],grow:['🌱','Self-improvement','#22a06b'],class:['🧑‍🏫','Classes','#8b5cf6'],sched:['🗓️','Schedule','#6366f1'],fin:['💰','Money','#14b8a6'],good:['🌟','Good things','#f2b134']};
 function tileSub(k){ try{ const t=todayStr();
+  if(k==='good'){ const n=fun.filter(f=>f.kind==='good').length; return n?`${n} saved so far`:'One good thing a day, saved here'; }
   if(k==='plan'){ const L=myTasks().filter(f=>f.date===t), X=choresOn(null,t), K=xOn(t), n=L.length+X.length+K.n, left=L.filter(f=>!f.done).length+X.filter(f=>!choreDone(f,t)).length+(K.n-K.dn); return n?(left?`${left} left today`:'All done today ✓'):'Nothing planned yet'; }
   if(k==='college'){ const e=exams()[0]; if(e){ const d=dueDiff(e.date); return `🎓 ${e.title} · ${d===0?'today':d+' day'+(d>1?'s':'')+' to go'}`; } const o=myDocs('deadline').filter(f=>!f.done).sort(byDate)[0]; return o?'Next: '+o.title:'Exams, deadlines, study goals'; }
   if(['home','care','grow'].includes(k)){ const X=choresOn(k,t), l=X.filter(f=>!choreDone(f,t)).length; return X.length?(l?`Today: ${l} to do`:'Today: all done ✓'):'Nothing picked today'; }
@@ -2136,8 +2138,15 @@ function tileSub(k){ try{ const t=todayStr();
   if(k==='sched'){ const n=schedItems(me.uid,t,true).length, pid=couple?partnerId():null, m=pid?schedItems(pid,t,false).length:0; return n||m?`Today: ${n} for you${pid?' · '+m+' for '+nickOf(pid):''}`:'Plan your days, shared with your partner'; }
   if(k==='fin'){ const sp=sumA(myDocs('spd').filter(f=>f.mo===t.slice(0,7))), bm=Math.round(billsM()); return sp?`${rs(sp)} spent this month`:bm?`${rs(bm)}/month in bills`:'Budget, bills, big buys'; }
  }catch(e){} return ''; }
+function goodHTML(){
+  const G=fun.filter(f=>f.kind==='good'&&f.date&&f.text).sort((a,b)=>a.date<b.date?1:a.date>b.date?-1:(a.at||0)-(b.at||0)), by={}, pid=couple?partnerId():null;
+  G.forEach(f=>(by[f.date]=by[f.date]||[]).push(f));
+  const days=Object.keys(by);
+  return `<section class="card" style="margin-bottom:14px"><h2>🌟 Good things</h2><p class="muted" style="margin:4px 0 0">Add today’s in Quick add. Every day is kept here.</p></section>`+
+    (days.length?days.map(d=>`<section class="card" style="margin-bottom:10px"><h3 class="muted" style="margin:0 0 6px;font-size:14px">${pDay(d)}${d===todayStr()?' · today':''}</h3>${by[d].map(f=>`<p style="margin:4px 0"><b>${f.uid===me.uid?'You':esc(nameOf(f.uid))}</b>: ${esc(f.text)}</p>`).join('')}</section>`).join(''):'<section class="card"><p class="muted">Nothing saved yet.</p></section>');
+}
 function planGrid(){ const tile=k=>{ const [ic,nm,c]=PT[k], big=k==='plan'; return `<button class="ptile" data-ptab="${k}" style="--c:${c};${big?'grid-column:1/-1;min-height:92px':''}"><span class="pe" style="font-size:${big?34:28}px">${ic}</span><b>${nm}</b><small class="muted">${esc(tileSub(k))}</small></button>`; };
-  return `<p class="muted" style="margin:0 2px 12px">More of your planner ✨</p><div class="ptiles">${['plan','sched','college','home','care','grow','class','fin'].map(tile).join('')}</div>`; }
+  return `<p class="muted" style="margin:0 2px 12px">More of your planner ✨</p><div class="ptiles">${['plan','sched','college','home','care','grow','class','fin','good'].map(tile).join('')}</div>`; }
 const energyNow=u=>u?fun.filter(f=>f.kind==='en'&&f.by===u&&f.date===todayStr()&&f.v).sort((a,b)=>a.ts-b.ts).pop()||null:null;
 /* partner's latest energy today (level + time only, nothing else from their check-ins is shown) */
 const partnerEn=()=>{ const pid=couple&&me?partnerId():null; return pid?fun.filter(f=>f.kind==='en'&&f.by===pid&&f.date===todayStr()&&f.v).sort((a,b)=>a.ts-b.ts).pop()||null:null; };
@@ -2154,7 +2163,7 @@ function renderPlan(){
   const el=$('planbody'); if(!el||!me) return;
   const dia=planTab==='diary', pt=dia?null:PT[planTab], head=dia?`<b style="flex:1;font-size:19px">📔 Diary</b>`:pt?`<button class="btn ghost small" data-ptab="diary" aria-label="Back to diary">‹</button><b style="flex:1;font-size:17px">${pt[0]} ${pt[1]}</b>`:`<b style="flex:1;font-size:19px">📝 Today</b>`;
   const html=`<section class="card" style="margin-bottom:14px;position:sticky;top:0;z-index:2"><div class="row" style="gap:8px;flex-wrap:nowrap;align-items:center">${head}<button class="btn ghost small" data-pback aria-label="Close planner">✕</button></div></section>`+
-    (dia?`<p class="muted" style="margin:0 2px 12px">Everything in one place ✨</p>`+planGrid():!pt?planTodayHTML('m')+tomorrowHTML()+errandsHTML()+carryNote():planTab==='college'?acadHTML()+collegeHTML():planTab==='class'?classHTML():planTab==='sched'?schedHTML():planTab==='fin'?finPage():['home','care','grow'].includes(planTab)?choreHTML(planTab):energyBox()+dailyHTML()+routinesHTML()+planWeekHTML());
+    (dia?`<p class="muted" style="margin:0 2px 12px">Everything in one place ✨</p>`+planGrid():!pt?planTodayHTML('m')+tomorrowHTML()+errandsHTML()+carryNote():planTab==='college'?acadHTML()+collegeHTML():planTab==='class'?classHTML():planTab==='sched'?schedHTML():planTab==='fin'?finPage():planTab==='good'?goodHTML():['home','care','grow'].includes(planTab)?choreHTML(planTab):energyBox()+dailyHTML()+routinesHTML()+planWeekHTML());
   setPlanHTML(el,html);
 }
 /* finished tasks are deleted 7 days after you ticked them (checked once per day, mine only) */
@@ -2171,7 +2180,7 @@ function planLive(){
   if(!me) return;
   { const a=document.activeElement; if(isTyping()&&!(a.dataset&&a.dataset.pin)){ planSig=''; pendingRender=true; return; } }
   planClean(); planCarry(); bkNudge();
-  const sig=JSON.stringify(fun.filter(f=>f.by===me.uid&&(f.kind==='task'||f.kind==='deadline'||f.kind==='chore'||f.kind==='class'||f.kind==='acad'||f.kind==='buy'||f.kind==='mon'||f.kind==='fset'||f.kind==='routine')).map(f=>[f.counts,f.target,f.id,f.text||f.title,f.date,f.done,f.sched,f.ld,f.course,f.time,f.topics,f.student,f.amt,f.type,f.save,f.invest,f.mo,f.cat,f.cov,f.who]))+JSON.stringify(fun.filter(f=>f.by===me.uid&&['bud','spd','goal','quest','bill','bpay','exam','en','enday','alloc','gift'].includes(f.kind)))+JSON.stringify(fun.filter(f=>f.kind==='sch'||f.kind==='schp'||(f.by!==me.uid&&(f.kind==='class'||f.kind==='exam'))))+JSON.stringify([(partnerEn()||{}).ts||0,fun.filter(f=>f.kind==='status'||f.kind==='quick').map(f=>[f.id,f.emoji,f.text,f.at])])+tab+planWk+planTab+calOff+Object.values(calOpen).join()+calSel; if(sig===planSig) return; planSig=sig;
+  const sig=JSON.stringify(fun.filter(f=>f.by===me.uid&&(f.kind==='task'||f.kind==='deadline'||f.kind==='chore'||f.kind==='class'||f.kind==='acad'||f.kind==='buy'||f.kind==='mon'||f.kind==='fset'||f.kind==='routine')).map(f=>[f.counts,f.target,f.id,f.text||f.title,f.date,f.done,f.sched,f.ld,f.course,f.time,f.topics,f.student,f.amt,f.type,f.save,f.invest,f.mo,f.cat,f.cov,f.who]))+JSON.stringify(fun.filter(f=>f.by===me.uid&&['bud','spd','goal','quest','bill','bpay','exam','en','enday','alloc','gift','good'].includes(f.kind)))+JSON.stringify(fun.filter(f=>f.kind==='sch'||f.kind==='schp'||(f.by!==me.uid&&(f.kind==='class'||f.kind==='exam'))))+JSON.stringify([(partnerEn()||{}).ts||0,fun.filter(f=>f.kind==='status'||f.kind==='quick').map(f=>[f.id,f.emoji,f.text,f.at])])+tab+planWk+planTab+calOff+Object.values(calOpen).join()+calSel; if(sig===planSig) return; planSig=sig;
   const ae=document.activeElement, fid=ae&&ae.dataset&&ae.dataset.pin?ae.id:'', st=fid?(ae.dataset.kin?PK[ae.dataset.kin]:ae.dataset.draft?PD[ae.dataset.draft]:undefined):undefined, fv=fid?(st!==undefined?String(st):ae.value):'', ss=fid?ae.selectionStart:0;
   renderPlanBox(); renderPlanChip(); if(!$('planmodal').classList.contains('hidden')) renderPlan(); refreshMaster();
   if(fid){ const n=$(fid); if(n){ n.value=fv; n.focus(); try{ n.setSelectionRange(ss,ss); }catch(e){} } }
@@ -2908,7 +2917,8 @@ function isTyping(){
 }
 let pendingRender=false;
 document.addEventListener('focusout',()=>{ if(pendingRender){ pendingRender=false; setTimeout(render,400); } });
-function render(){
+function render(){ const sy=window.scrollY; try{ renderCore(); } finally { if(Math.abs(window.scrollY-sy)>2) window.scrollTo(0,sy); } }
+function renderCore(){
   if(!couple || !me) return;
   const ae=document.activeElement;
   if(isTyping()){ pendingRender=true; return; }
@@ -3104,7 +3114,7 @@ function renderToday(){
   const d=todayStr(), w=waterCount(me.uid,d), sl=sleepDoc(me.uid,d), bl=sleepBlocks(sl), prev=!bl.length&&prevSleep(), [cname,chex]=colourOfDay(), n=findsOf(me.uid,d).length;
   const chip=(pre,id,label,ic)=>`<button class="chip qa ${has(pre,id,me.uid,d)?'on':''}" data-ql="${pre}|${id}" aria-pressed="${has(pre,id,me.uid,d)}">${ic} ${esc(label)}</button>`;
   const L=enEntries(d).filter(f=>f.v).pop();
-  $('v-today').innerHTML=`<div class="qhead"><h2>Quick add</h2><button class="btn ghost small" id="tclose">Close ✕</button></div>
+  const tHtml=`<div class="qhead"><h2>Quick add</h2><button class="btn ghost small" id="tclose">Close ✕</button></div>
     <div class="card"><h3>💧 Water</h3>
       <div class="row" style="margin-top:8px"><button class="btn small" id="qwat">+1 glass</button><button class="btn ghost small" id="qwatm" aria-label="Remove a glass">− glass</button><span class="muted">${w}/${WATER_N} today</span></div></div>
     <div class="card" style="margin-top:12px"><h3>🍽️ Meals and tea</h3>
@@ -3114,6 +3124,7 @@ function renderToday(){
       ${L?`<small class="muted">Last: ${L.v} (${ENL[L.v]}) at ${tm(L.ts)}</small>`:''}${enPatternLine()}</div>
     <div class="card" style="margin-top:12px"><h3>🌟 One good thing today</h3>
       <div class="row" style="margin-top:8px"><input id="tgin" maxlength="160" style="flex:1;min-width:150px" placeholder="Something that went well" value="${esc((goodDoc(me.uid,d)||{}).text||'')}"><button class="btn small" id="tgsave">Save</button></div>
+      <button class="btn ghost small" id="tgall" style="margin-top:8px">See all good things ›</button>
       ${(()=>{ const pp=partnerId(), g2=pp&&goodDoc(pp,d); return g2?`<p class="muted" style="margin:8px 0 0">💗 ${esc(nameOf(pp))}: ${esc(g2.text)}</p>`:''; })()}</div>
     <div class="card" style="margin-top:12px"><h3>😴 Sleep ${bl.length?'<span class="tag">logged</span>':''}</h3>
       ${bl.length?`${bl.map(x=>`<div class="find" style="border-left:4px solid var(--me)">${t12s(x.bed)} → ${t12s(x.wake)} · ${x.hours}h</div>`).join('')}<p class="muted" style="margin:8px 0 0">Total today: <b>${sl.hours}h</b>. Add another below if you slept again.</p>`:'<p class="muted" style="margin:4px 0 0">Not logged yet today.</p>'}
@@ -3122,8 +3133,9 @@ function renderToday(){
     <div class="card" style="margin-top:12px"><div class="row" style="gap:14px"><span class="swatch" style="background:${chex}"></span><div><h3>Colour of the day: ${cname}</h3><p class="muted" style="margin:4px 0 0">You’ve found ${n} today.</p></div></div>
       <div class="row" style="margin-top:12px"><input id="tcf" style="flex:1;min-width:150px" placeholder="e.g. a ${cname.toLowerCase()} door" value="${esc(findDraft)}"><label class="btn ghost small" style="cursor:pointer">📷 ${pendingPhoto?'Change':'Photo'}<input id="tcp" type="file" accept="image/*" class="hidden"></label><button class="btn small" id="tcadd">Add</button></div>
       ${pendingPhoto?`<div><img class="fimg" src="${pendingPhoto}" alt="Photo to add"><button class="btn ghost small" id="tcpx" style="margin-top:6px">Remove photo</button></div>`:''}</div>`;
-  const P=$('v-today');
+  const P=$('v-today'); if(P.__h===tHtml) return; const psc=P.scrollTop; P.__h=tHtml; P.innerHTML=tHtml; P.scrollTop=psc;
   $('tclose').onclick=()=>setT(false);
+  $('tgall').onclick=()=>{ setT(false); openPlanAt('good'); };
   $('qwat').onclick=()=>setWater(waterCount(me.uid,todayStr())+1);
   $('qwatm').onclick=()=>setWater(waterCount(me.uid,todayStr())-1);
   P.querySelectorAll('[data-ql]').forEach(b=>b.onclick=()=>{ const [pre,id]=b.dataset.ql.split('|'); toggleLog(pre,id); });
@@ -3175,11 +3187,9 @@ function dayPlan(rows){
   return {items:out,end:cur};
 }
 /* one quiet line inside the nudge card: tap it to open the plan sheet */
-function taskCountsLine(pid){
-  const ds=todayStr(), mine=dayLoad(me.uid,ds), theirs=pid?dayLoad(pid,ds):null;
-  if(!mine.total&&!(theirs&&theirs.total)) return '';
-  const f=(L)=>L.total?`${L.done}/${L.total}`:'none';
-  return `<button class="btn ghost small" data-dl="plan" style="margin-top:10px;width:100%;display:flex;justify-content:space-between;gap:8px" aria-label="Open today’s plan"><span>📝 Tasks today · ${esc(nameOf(me.uid))} ${f(mine)}${theirs?` · ${esc(nameOf(pid))} ${f(theirs)}`:''}</span><span>Plan ›</span></button>`;
+function taskHeadHTML(pid){
+  const L=pid?dayLoad(pid,todayStr()):null;
+  return `<span style="display:flex;align-items:center;gap:8px;white-space:nowrap">${L&&L.total?`<small class="muted">📝 ${L.done}/${L.total} today</small>`:''}<button class="btn ghost small" data-dl="plan" aria-label="Plan my day" title="Plan my day" style="padding:2px 9px;font-size:18px;line-height:1.2">🗓️</button></span>`;
 }
 /* bottom sheet: both counts, plan my day, move to tomorrow. Lives outside the dashboard so it never clutters it. */
 function syncPlanSheet(pid){
@@ -3205,7 +3215,7 @@ function syncPlanSheet(pid){
     <div data-sheetpanel role="dialog" aria-label="Today’s plan" style="position:absolute;left:0;right:0;bottom:0;max-height:80vh;overflow:auto;background:var(--card);color:var(--ink);border-radius:22px 22px 0 0;padding:10px 16px calc(22px + env(safe-area-inset-bottom,0px));box-shadow:0 -10px 40px rgba(0,0,0,.3)">
       <div style="width:42px;height:5px;border-radius:3px;background:var(--line);margin:0 auto 10px"></div>
       <div style="display:flex;justify-content:space-between;align-items:center"><h3 style="margin:0">Today’s tasks</h3><button class="btn ghost small" data-dl="plan">Close ✕</button></div>
-      ${line(me.uid,mine,0)}${theirs?line(pid,theirs,1):''}${plan}</div>`;
+      ${theirs?line(pid,theirs,1):''}${mine.left?`<p class="muted" style="margin:6px 0 0">${mine.left} left for you${mine.mins?` · about ${fmtMins(mine.mins)}`:''}</p>`:''}${plan}</div>`;
   const np=el.querySelector('[data-sheetpanel]'); if(np) np.scrollTop=keep;
 }
 async function dayAction(a,t){
@@ -3247,7 +3257,7 @@ function renderDash(pid){
   let apartSeen=false; try{ apartSeen=!!localStorage.getItem(apartKey); }catch(e){}
   const waiting = isApart() ? (apartSeen?'':`<div class="card" style="margin-bottom:14px"><b>Personal mode is on 🌿</b><p class="muted" style="margin:6px 0 10px">The shared space has ended. Everything you tracked is still here, and the couple features are switched off.</p><button class="btn small ghost" id="apartok">Got it</button></div>`) : pid ? '' : `<div class="card" style="margin-bottom:14px">Share your code <b>${esc(profile.coupleId)}</b> with your partner so they can join.</div>`;
 
-  $('v-dash').innerHTML = `
+  const dashHtml = `
     ${waiting}
     ${nudgeHTML(pid)}
     ${statusHTML(pid)}
@@ -3288,6 +3298,7 @@ function renderDash(pid){
       <div class="card"><h3>Weekly progress</h3><p class="muted" style="margin:4px 0 0;font-size:14px">Last 8 weeks · taller bars mean more habits done</p>
         <div class="weeks">${weeks}</div><div class="wl">${labels}</div></div>
     </div>`;
+  const dEl=$('v-dash'); if(dEl.__h===dashHtml) return; const sc0=window.scrollY; dEl.__h=dashHtml; dEl.innerHTML=dashHtml; window.scrollTo(0,sc0);
   bindNudges(); bindStatus(); bindDua();
 }
 

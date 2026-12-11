@@ -90,7 +90,7 @@
   .chip{background:var(--bg);border:1.5px dashed var(--line);color:var(--ink);border-radius:99px;padding:6px 12px}
   .gbar{height:10px;border-radius:99px;background:var(--bg);overflow:hidden;margin-top:8px}
   .gbar i{display:block;height:100%;background:linear-gradient(90deg,var(--me),var(--you));border-radius:99px}
-  .toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;z-index:9}
+  .toast{position:fixed;left:50%;bottom:calc(92px + env(safe-area-inset-bottom,0px));max-width:90vw;text-align:center;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;z-index:80}
   textarea{font:inherit;color:var(--ink);background:var(--card);border:1.5px solid var(--line);border-radius:10px;padding:10px 12px;width:100%;min-height:80px;resize:vertical}
   .trow{display:grid;grid-template-columns:1fr 64px 64px 44px;gap:8px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}
   .thead{font-size:13px;color:var(--muted);border-top:0;text-align:center}
