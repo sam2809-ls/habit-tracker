@@ -1,5 +1,5 @@
 /* Road to Ready service worker: notifications on mobile Chrome + offline loading */
-const CACHE = 'rtr-v24';
+const CACHE = 'rtr-v25';
 const CORE = ['./', 'index.html', 'styles.css', 'app.js', 'p25.js', 'study.js', 'rooms.js', 'music.js',
   'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'];
 /* only these outside hosts are cached: Firebase scripts (versioned URLs) and fonts. Firestore/Auth calls are never touched. */

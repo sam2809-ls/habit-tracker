@@ -3265,21 +3265,22 @@ async function dayAction(a,t){
     syncPlanSheet(pid); }
 }
 /* ---------- today's 5 wins (worked out on the phone from data already synced: no writes) ---------- */
-const careWin=(uid,d)=>fun.some(f=>f.kind==='chore'&&f.by===uid&&f.area==='care'&&(f.ld||[]).includes(d));
+/* self-care = the Self-care list in the Diary: what is planned for the day, and how many of those are ticked */
+const careStat=(uid,d)=>{ const C=fun.filter(f=>f.kind==='chore'&&f.by===uid&&f.area==='care'&&((f.sched||[]).includes(d)||(f.ld||[]).includes(d))); const k=C.filter(f=>(f.ld||[]).includes(d)).length; return {n:C.length,k}; };
 function winsOf(uid,d){
   const sl=sleepDoc(uid,d), hrs=sl&&Number(sl.hours)||0, m=cnt('meal_',MEALS,uid,d), pr=cnt('prayer_',PRAYERS,uid,d), L=dayLoad(uid,d), per=isPeriod(uid,d);
   return [
     {ic:'😴',t:'Sleep',v:hrs?`${Math.round(hrs*10)/10}h`:'–',ok:hrs>=7},
     {ic:'🍽️',t:'Meals',v:`${m}/${MEALS.length}`,ok:m>=MEALS.length},
     per?{ic:'🌸',t:'Prayers',v:'resting',ok:true,rest:true}:{ic:'🤲',t:'Prayers',v:`${pr}/${PRAYERS.length}`,ok:pr>=PRAYERS.length},
-    {ic:'🧴',t:'Self-care',v:careWin(uid,d)?'✓':'–',ok:careWin(uid,d)},
+    (()=>{ const c=careStat(uid,d); return {ic:'🧴',t:'Self-care',v:c.n?`${c.k}/${c.n}`:'–',ok:c.n>0&&c.k===c.n}; })(),
     {ic:'✅',t:'Things done',v:L.total?`${L.done}/${L.total}`:'–',ok:L.total>0&&L.left===0}];
 }
 function winsHTML(pid){
   const d=todayStr(), row=u=>{ const W=winsOf(u,d), n=W.filter(w=>w.ok).length;
     return `<div style="margin:10px 0 0"><div style="display:flex;justify-content:space-between;gap:8px"><b>${esc(nickOf(u))}${u===me.uid?' <span class="tag">you</span>':''}</b><small class="muted">${n} of 5 wins</small></div>
       <div class="chips" style="margin-top:6px">${W.map(w=>`<span class="chip ${w.ok?'on':''}" style="cursor:default" title="${esc(w.t)}" aria-label="${esc(w.t)}: ${esc(w.v)}${w.ok?', done':''}">${w.ic} ${esc(w.v)}${w.ok&&!w.rest?' ✓':''}</span>`).join('')}</div></div>`; };
-  return `<section class="card" style="margin-bottom:14px" aria-label="Today's five wins"><h3 style="margin:0">Today’s 5 wins</h3><small class="muted">Sleep 7h+ · all meals · all prayers · self-care · everything on today’s list</small>${row(me.uid)}${pid?row(pid):''}</section>`;
+  return `<section class="card" style="margin-bottom:14px" aria-label="Today's five wins"><h3 style="margin:0">Today’s 5 wins</h3><small class="muted">Sleep 7h+ · all meals · all prayers · today’s Self-care list · everything on today’s list</small>${row(me.uid)}${pid?row(pid):''}</section>`;
 }
 function renderDash(pid){
   syncPlanSheet(pid);
