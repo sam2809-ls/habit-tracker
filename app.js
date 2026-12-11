@@ -1984,6 +1984,9 @@ function planBind(root){
   root.querySelectorAll('[data-kin]').forEach(i=>i.oninput=i.onchange=()=>{ PK[i.dataset.kin]=i.value; });
   root.querySelectorAll('[data-kadd]').forEach(b=>b.onclick=addClass);
   root.querySelectorAll('[data-radd]').forEach(b=>b.onclick=addRoutine);
+  root.querySelectorAll('[data-skind]').forEach(b=>b.onclick=()=>{ stressKind=stressKind===b.dataset.skind?'':b.dataset.skind; renderPlan(); });
+  root.querySelectorAll('[data-scalm]').forEach(b=>b.onclick=()=>{ stressCalm=true; calmStart(); renderPlan(); $('planmodal').scrollTop=0; });
+  root.querySelectorAll('[data-sback]').forEach(b=>b.onclick=()=>{ stressCalm=false; clearInterval(calmTick); renderPlan(); });
   root.querySelectorAll('[data-rinc]').forEach(b=>b.onclick=()=>{ const [id,d]=b.dataset.rinc.split('|'); bumpRoutine(id,+d); });
   root.querySelectorAll('[data-rdel]').forEach(b=>b.onclick=()=>{ if(confirm('Delete this routine?')) deleteDoc(pRef(b.dataset.rdel)); });
   root.querySelectorAll('[data-aadd]').forEach(b=>b.onclick=addStudyGoal);
@@ -2128,8 +2131,9 @@ function choreHTML(area){
   `<section class="card" style="margin-bottom:14px"><h2>Add a task</h2><div class="row" style="gap:6px;margin-top:6px"><input id="drct" data-pin="1" data-draft="ct" value="${esc(PD.ct)}" maxlength="80" placeholder="${home?'e.g. Clean the oven':area==='care'?'e.g. Moisturise hands':'e.g. 🧠 Read an article'}" style="flex:1;min-width:0">${minSel('cadd-min')}<button class="btn small" data-cadd="${area}">Add</button></div>${chips?`<p class="muted" style="margin:10px 0 4px">Quick adds</p>${chips}`:''}</section>`;
 }
 let enOpen=false;
-const PT={plan:['📝','Week plan & energy','#e0457b'],college:['🎓','College','#3b82f6'],home:['🏠','Home maintenance','#f2b134'],care:['🧴','Self-care','#ff7a90'],grow:['🌱','Self-improvement','#22a06b'],class:['🧑‍🏫','Classes','#8b5cf6'],sched:['🗓️','Schedule','#6366f1'],fin:['💰','Money','#14b8a6'],good:['🌟','Good things','#f2b134']};
+const PT={plan:['📝','Week plan & energy','#e0457b'],college:['🎓','College','#3b82f6'],home:['🏠','Home maintenance','#f2b134'],care:['🧴','Self-care','#ff7a90'],grow:['🌱','Self-improvement','#22a06b'],class:['🧑‍🏫','Classes','#8b5cf6'],sched:['🗓️','Schedule','#6366f1'],fin:['💰','Money','#14b8a6'],good:['🌟','Good things','#f2b134'],stress:['😮‍💨','Stressed','#8b7ec8']};
 function tileSub(k){ try{ const t=todayStr();
+  if(k==='stress') return 'Calm down. Pick what kind.';
   if(k==='good'){ const n=fun.filter(f=>f.kind==='good').length; return n?`${n} saved so far`:'One good thing a day, saved here'; }
   if(k==='plan'){ const L=myTasks().filter(f=>f.date===t), X=choresOn(null,t), K=xOn(t), n=L.length+X.length+K.n, left=L.filter(f=>!f.done).length+X.filter(f=>!choreDone(f,t)).length+(K.n-K.dn); return n?(left?`${left} left today`:'All done today ✓'):'Nothing planned yet'; }
   if(k==='college'){ const e=exams()[0]; if(e){ const d=dueDiff(e.date); return `🎓 ${e.title} · ${d===0?'today':d+' day'+(d>1?'s':'')+' to go'}`; } const o=myDocs('deadline').filter(f=>!f.done).sort(byDate)[0]; return o?'Next: '+o.title:'Exams, deadlines, study goals'; }
@@ -2138,6 +2142,32 @@ function tileSub(k){ try{ const t=todayStr();
   if(k==='sched'){ const n=schedItems(me.uid,t,true).length, pid=couple?partnerId():null, m=pid?schedItems(pid,t,false).length:0; return n||m?`Today: ${n} for you${pid?' · '+m+' for '+nickOf(pid):''}`:'Plan your days, shared with your partner'; }
   if(k==='fin'){ const sp=sumA(myDocs('spd').filter(f=>f.mo===t.slice(0,7))), bm=Math.round(billsM()); return sp?`${rs(sp)} spent this month`:bm?`${rs(bm)}/month in bills`:'Budget, bills, big buys'; }
  }catch(e){} return ''; }
+/* ---------- Stressed button: nothing is saved, so it adds no Firebase writes ---------- */
+const STRESS=[
+ {id:'much',e:'📋',t:'Too much to do',breathe:1,ideas:['Pick the one task that matters most today. Only that one.','Move the rest to tomorrow. They aren’t lost, only later.','Take 5 minutes of slow breathing before you start.']},
+ {id:'sleep',e:'🌙',t:'Can’t switch off or sleep',breathe:1,ideas:['Slow breathing with long out-breaths.','Write tomorrow’s worries on paper, then close the page.','Keep your wind-down ritual: the same warm drink, the same time, lights low.','Put your phone in another room.','Make dua or dhikr if that calms you.']},
+ {id:'worry',e:'🌀',t:'Racing worries',breathe:1,ideas:['Write everything for 5 to 10 minutes without editing. Don’t reread it. Then stop.','Choose one worry you can act on and write its first small step. Leave the others for later.','Make dua or dhikr if that calms you.']},
+ {id:'body',e:'🧍',t:'Body tense or restless',ideas:['Walk outside for 20 minutes, somewhere green if you can, and leave your phone in your bag.','Roll your shoulders, unclench your jaw and stretch slowly.']},
+ {id:'drained',e:'🪫',t:'Drained',ideas:['Drop everything optional today.','Drink water, eat something and rest for 15 minutes.','Go to bed earlier tonight.']},
+ {id:'people',e:'💬',t:'People or relationship stress',ideas:['Write the message you’d like to send, and don’t send it yet.','When you’re calmer, say what you need in one clear sentence.']},
+ {id:'study',e:'🎓',t:'Study pressure',ideas:['Cut your list to three things.','Do a 25-minute focused block, then a real 5-minute break.']}];
+let stressKind='', stressCalm=false, calmEnd=0, calmTick=0;
+const calmLeft=()=>Math.max(0,Math.round((calmEnd-Date.now())/1000));
+const calmText=()=>{ const l=calmLeft(); return l?`${Math.floor(l/60)}:${String(l%60).padStart(2,'0')}`:'Done 🤍'; };
+function calmStart(){ calmEnd=Date.now()+300000; clearInterval(calmTick);
+  calmTick=setInterval(()=>{ const el=document.getElementById('calmt'); if(!el){ clearInterval(calmTick); return; } el.textContent=calmText(); if(!calmLeft()) clearInterval(calmTick); },500); }
+function stressHTML(){
+  if(stressCalm) return `<section class="card" style="text-align:center"><p style="margin:6px 0 16px;font-size:17px">This is a stress feeling. It’s unpleasant, and it will pass.</p>
+    <div class="calmc" aria-hidden="true"><span class="c1">In</span><span class="c2">A little more</span><span class="c3">Out slowly</span><span class="cs">Slow, long out-breaths</span></div>
+    <p class="muted" style="margin:14px 0 0">In through your nose, a small second breath, then a long slow breath out.</p>
+    <div id="calmt" role="timer" style="font-size:24px;margin:10px 0">${calmText()}</div>
+    <button class="btn ghost small" data-sback>Done</button></section>`;
+  const K=STRESS.find(k=>k.id===stressKind);
+  return `<section class="card"><button class="btn" data-scalm style="width:100%">🌙 Stressed about being stressed</button><small class="muted" style="display:block;margin-top:6px">One calm screen. Nothing to decide.</small></section>
+    <section class="card"><h3>What kind of stress?</h3><div class="chips" style="margin-top:8px">${STRESS.map(k=>`<button class="chip ${stressKind===k.id?'on':''}" data-skind="${k.id}" aria-pressed="${stressKind===k.id}">${k.e} ${esc(k.t)}</button>`).join('')}</div></section>`+
+    (K?`<section class="card"><h3>${K.e} ${esc(K.t)}</h3>${K.ideas.map(i=>`<p style="margin:8px 0">• ${esc(i)}</p>`).join('')}${K.breathe?`<button class="btn small" data-scalm style="margin-top:6px">Start 5 minutes of slow breathing</button>`:''}</section>`:'')+
+    `<small class="muted" style="display:block;margin:4px 2px 12px;font-size:12px">These ideas help for ordinary stress. If it feels like too much, or doesn’t lift for weeks, please talk to someone you trust or a doctor.</small>`;
+}
 function goodHTML(){
   const G=fun.filter(f=>f.kind==='good'&&f.date&&f.text).sort((a,b)=>a.date<b.date?1:a.date>b.date?-1:(a.at||0)-(b.at||0)), by={}, pid=couple?partnerId():null;
   G.forEach(f=>(by[f.date]=by[f.date]||[]).push(f));
@@ -2146,7 +2176,7 @@ function goodHTML(){
     (days.length?days.map(d=>`<section class="card" style="margin-bottom:10px"><h3 class="muted" style="margin:0 0 6px;font-size:14px">${pDay(d)}${d===todayStr()?' · today':''}</h3>${by[d].map(f=>`<p style="margin:4px 0"><b>${f.uid===me.uid?'You':esc(nameOf(f.uid))}</b>: ${esc(f.text)}</p>`).join('')}</section>`).join(''):'<section class="card"><p class="muted">Nothing saved yet.</p></section>');
 }
 function planGrid(){ const tile=k=>{ const [ic,nm,c]=PT[k], big=k==='plan'; return `<button class="ptile" data-ptab="${k}" style="--c:${c};${big?'grid-column:1/-1;min-height:92px':''}"><span class="pe" style="font-size:${big?34:28}px">${ic}</span><b>${nm}</b><small class="muted">${esc(tileSub(k))}</small></button>`; };
-  return `<p class="muted" style="margin:0 2px 12px">More of your planner ✨</p><div class="ptiles">${['plan','sched','college','home','care','grow','class','fin','good'].map(tile).join('')}</div>`; }
+  return `<p class="muted" style="margin:0 2px 12px">More of your planner ✨</p><div class="ptiles">${['plan','stress','sched','college','home','care','grow','class','fin','good'].map(tile).join('')}</div>`; }
 const energyNow=u=>u?fun.filter(f=>f.kind==='en'&&f.by===u&&f.date===todayStr()&&f.v).sort((a,b)=>a.ts-b.ts).pop()||null:null;
 /* partner's latest energy today (level + time only, nothing else from their check-ins is shown) */
 const partnerEn=()=>{ const pid=couple&&me?partnerId():null; return pid?fun.filter(f=>f.kind==='en'&&f.by===pid&&f.date===todayStr()&&f.v).sort((a,b)=>a.ts-b.ts).pop()||null:null; };
@@ -2163,7 +2193,7 @@ function renderPlan(){
   const el=$('planbody'); if(!el||!me) return;
   const dia=planTab==='diary', pt=dia?null:PT[planTab], head=dia?`<b style="flex:1;font-size:19px">📔 Diary</b>`:pt?`<button class="btn ghost small" data-ptab="diary" aria-label="Back to diary">‹</button><b style="flex:1;font-size:17px">${pt[0]} ${pt[1]}</b>`:`<b style="flex:1;font-size:19px">📝 Today</b>`;
   const html=`<section class="card" style="margin-bottom:14px;position:sticky;top:0;z-index:2"><div class="row" style="gap:8px;flex-wrap:nowrap;align-items:center">${head}<button class="btn ghost small" data-pback aria-label="Close planner">✕</button></div></section>`+
-    (dia?`<p class="muted" style="margin:0 2px 12px">Everything in one place ✨</p>`+planGrid():!pt?planTodayHTML('m')+tomorrowHTML()+errandsHTML()+carryNote():planTab==='college'?acadHTML()+collegeHTML():planTab==='class'?classHTML():planTab==='sched'?schedHTML():planTab==='fin'?finPage():planTab==='good'?goodHTML():['home','care','grow'].includes(planTab)?choreHTML(planTab):energyBox()+dailyHTML()+routinesHTML()+planWeekHTML());
+    (dia?`<p class="muted" style="margin:0 2px 12px">Everything in one place ✨</p>`+planGrid():!pt?planTodayHTML('m')+tomorrowHTML()+errandsHTML()+carryNote():planTab==='college'?acadHTML()+collegeHTML():planTab==='class'?classHTML():planTab==='sched'?schedHTML():planTab==='fin'?finPage():planTab==='good'?goodHTML():planTab==='stress'?stressHTML():['home','care','grow'].includes(planTab)?choreHTML(planTab):energyBox()+dailyHTML()+routinesHTML()+planWeekHTML());
   setPlanHTML(el,html);
 }
 /* finished tasks are deleted 7 days after you ticked them (checked once per day, mine only) */

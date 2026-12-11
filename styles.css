@@ -422,3 +422,14 @@ body.solo .rl[data-tab="fun"],body.solo .rl[data-tab="jar"]{display:none!importa
 #planbtn .pbub{position:absolute;top:-7px;right:-5px;min-width:17px;height:17px;padding:0 4px;font-size:11px;line-height:17px;margin:0;text-align:center}
 
 .mlbar{height:8px;border-radius:99px;background:var(--line);overflow:hidden}.mlbar i{display:block;height:100%;background:var(--gold);border-radius:99px;transition:width .3s}
+
+/* Stressed: slow breathing circle (one cycle is 11s: in, a little more, long out) */
+.calmc{position:relative;width:180px;height:180px;margin:0 auto;display:grid;place-items:center}
+.calmc::before{content:"";position:absolute;inset:0;border-radius:50%;background:radial-gradient(circle,var(--you),var(--me));opacity:.4;animation:calmb 11s ease-in-out infinite}
+.calmc span{position:absolute;font-weight:700;opacity:0}
+.calmc .c1{animation:calm1 11s infinite}.calmc .c2{animation:calm2 11s infinite}.calmc .c3{animation:calm3 11s infinite}.calmc .cs{display:none}
+@keyframes calmb{0%{transform:scale(.55)}36%{transform:scale(.95)}45%{transform:scale(1.05)}100%{transform:scale(.55)}}
+@keyframes calm1{0%,33%{opacity:1}36%,100%{opacity:0}}
+@keyframes calm2{0%,35%{opacity:0}38%,43%{opacity:1}46%,100%{opacity:0}}
+@keyframes calm3{0%,46%{opacity:0}50%,96%{opacity:1}100%{opacity:0}}
+@media (prefers-reduced-motion:reduce){.calmc::before{animation:none;transform:scale(.8)}.calmc .c1,.calmc .c2,.calmc .c3{animation:none;display:none}.calmc .cs{display:block;opacity:1}}
