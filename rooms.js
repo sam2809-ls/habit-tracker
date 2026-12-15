@@ -102,9 +102,9 @@ export function mkRooms({col,shade}){
 
   function chillSvg({me,pt,ma,pa,meLeft,kOf,roomOf,pose,accent}){
     AX=mkAX(accent);
-    const ph=PH(), nt=ph==='night', sk=SKYG[ph], wl=WALLG[ph], P=pose||{k:'apart',leadMe:true};
+    const ph=PH(), nt=ph==='night', sk=SKYG[ph], wl=WALLG[ph], P=pose||{k:'apart',leadLeft:true};
     // ---- who is where ----
-    const items=[]; const slot=(s,a,i)=>{ if(!s||s.st!=='studying') return; const k=kOf(s); if(roomOf(k)!=='chill'||!PL[k]) return; items.push({k,a,i,pl:PL[k][0],po:PL[k][1],lead:i===0?!!P.leadMe:!P.leadMe}); };
+    const items=[]; const slot=(s,a,i)=>{ if(!s||s.st!=='studying') return; const k=kOf(s); if(roomOf(k)!=='chill'||!PL[k]) return; items.push({k,a,i,pl:PL[k][0],po:PL[k][1],lead:i===0?!!P.leadLeft:!P.leadLeft}); };
     slot(meLeft?me:pt,meLeft?ma:pa,0); slot(meLeft?pt:me,meLeft?pa:ma,1);
     const at=(pl,po)=>items.filter(t=>t.pl===pl&&(!po||t.po===po));
     const tv=items.some(t=>['watch','game','bwatch'].includes(t.k)), sleeping=items.some(t=>t.k==='sleep'||t.k==='ssleep');
