@@ -1,67 +1,32 @@
-/* Road to Ready service worker: notifications on mobile Chrome + offline loading */
-const CACHE = 'rtr-v26';
-const CORE = ['./', 'index.html', 'styles.css', 'app.js', 'p25.js', 'study.js', 'rooms.js', 'music.js',
-  'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'];
-/* only these outside hosts are cached: Firebase scripts (versioned URLs) and fonts. Firestore/Auth calls are never touched. */
-const STATIC_HOSTS = ['www.gstatic.com', 'fonts.googleapis.com', 'fonts.gstatic.com'];
+// Little Log service worker: lets the app install, and keeps the page available offline.
+var CACHE = 'littlelog-v1';
+var SHELL = ['./', 'index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
 
-self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => Promise.all(CORE.map(u => c.add(u).catch(() => {})))).then(() => self.skipWaiting()));
-});
-self.addEventListener('activate', e => {
-  e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => clients.claim()));
+self.addEventListener('install', function (e) {
+  e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(SHELL); }).then(function () { return self.skipWaiting(); }));
 });
 
-function networkFirst(req, ms) {
-  return new Promise(resolve => {
-    let settled = false;
-    const fromCache = () => caches.match(req, { ignoreSearch: false }).then(r => r || caches.match(req, { ignoreSearch: true }));
-    const timer = setTimeout(() => { fromCache().then(r => { if (r && !settled) { settled = true; resolve(r); } }); }, ms);
-    fetch(req).then(res => {
-      clearTimeout(timer);
-      if (res && res.ok) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(req, copy)).catch(() => {}); }
-      if (!settled) { settled = true; resolve(res); }
-    }).catch(() => {
-      clearTimeout(timer);
-      fromCache().then(r => { if (!settled) { settled = true; resolve(r || Response.error()); } });
-    });
-  });
-}
-function cacheFirst(req) {
-  return caches.match(req).then(hit => hit || fetch(req).then(res => {
-    if (res && (res.ok || res.type === 'opaque')) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(req, copy)).catch(() => {}); }
+self.addEventListener('activate', function (e) {
+  e.waitUntil(caches.keys().then(function (keys) {
+    return Promise.all(keys.filter(function (k) { return k !== CACHE; }).map(function (k) { return caches.delete(k); }));
+  }).then(function () { return self.clients.claim(); }));
+});
+
+// Network first (so a new upload to GitHub shows up right away), cache as a fallback when offline.
+self.addEventListener('fetch', function (e) {
+  var req = e.request;
+  if (req.method !== 'GET' || new URL(req.url).origin !== self.location.origin) return;
+  e.respondWith(fetch(req).then(function (res) {
+    var copy = res.clone();
+    caches.open(CACHE).then(function (c) { c.put(req, copy); });
     return res;
-  }));
-}
-
-self.addEventListener('fetch', e => {
-  const req = e.request, url = new URL(req.url);
-  if (req.method !== 'GET' || req.headers.has('range')) return;
-  if (url.origin === location.origin) {
-    if (url.pathname.endsWith('/sw.js')) return;
-    e.respondWith(networkFirst(req, 4000));
-  } else if (STATIC_HOSTS.includes(url.hostname)) {
-    e.respondWith(cacheFirst(req));
-  }
+  }).catch(function () { return caches.match(req).then(function (r) { return r || caches.match('index.html'); }); }));
 });
 
-self.addEventListener('notificationclick', e => {
+self.addEventListener('notificationclick', function (e) {
   e.notification.close();
-  e.waitUntil(
-    clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list =>
-      list.length ? list[0].focus() : clients.openWindow('./')
-    )
-  );
-});
-
-/* push from the Cloud Function while the app is closed or in the background */
-self.addEventListener('push', e => {
-  let j = {}; try { j = e.data ? e.data.json() : {}; } catch (x) {}
-  const d = j.data || j.notification || j;
-  e.waitUntil(clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
-    if (list.some(c => c.visibilityState === 'visible') && d.tag !== 'test') return; // app is open on screen, no need to pop up
-    return self.registration.showNotification(d.title || 'Road to Ready', {
-      body: d.body || '', icon: 'icon-192.png', badge: 'icon-192.png', tag: d.tag || 'status', renotify: true
-    });
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (list) {
+    if (list.length) return list[0].focus();
+    return self.clients.openWindow('./');
   }));
 });
