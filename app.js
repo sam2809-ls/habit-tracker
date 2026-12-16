@@ -1051,7 +1051,28 @@ function feedItems(){
 
 /* service worker: needed so notifications work on Android Chrome */
 let swReg=null;
-if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').then(r=>swReg=r).catch(()=>{});
+/* ---------- update notice: when a new version is installed in the background, say so and offer a refresh ---------- */
+function showUpdateBar(){
+  if(document.getElementById('updbar')) return;
+  const b=document.createElement('div'); b.id='updbar'; b.setAttribute('role','status'); b.setAttribute('aria-live','polite');
+  b.style.cssText='position:fixed;left:50%;top:calc(10px + env(safe-area-inset-top,0px));transform:translateX(-50%);z-index:95;display:flex;gap:8px;align-items:center;max-width:94vw;background:var(--ink,#222);color:var(--bg,#fff);padding:10px 12px 10px 16px;border-radius:999px;box-shadow:0 8px 24px rgba(0,0,0,.28);font-size:14px';
+  b.innerHTML='<span>✨ A new update is ready</span><button type="button" id="updgo" style="border:0;border-radius:999px;padding:6px 14px;font-weight:700;background:var(--bg,#fff);color:var(--ink,#222);cursor:pointer">Refresh</button><button type="button" id="updlater" aria-label="Dismiss" style="border:0;background:transparent;color:inherit;font-size:16px;padding:4px 6px;cursor:pointer">✕</button>';
+  document.body.appendChild(b);
+  document.getElementById('updgo').onclick=()=>{ location.reload(); };
+  document.getElementById('updlater').onclick=()=>b.remove();
+}
+if('serviceWorker' in navigator){
+  const hadCtl=!!navigator.serviceWorker.controller;   // false on the very first install, so no banner then
+  navigator.serviceWorker.addEventListener('controllerchange',()=>{ if(hadCtl) showUpdateBar(); });
+  navigator.serviceWorker.register('sw.js').then(r=>{
+    swReg=r;
+    r.addEventListener('updatefound',()=>{ const w=r.installing; if(w) w.addEventListener('statechange',()=>{ if(w.state==='installed'&&navigator.serviceWorker.controller) showUpdateBar(); }); });
+    const chk=()=>{ try{ r.update().catch(()=>{}); }catch(e){} };
+    document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible') chk(); });
+    window.addEventListener('online',chk);
+    setInterval(chk,20*60*1000);
+  }).catch(()=>{});
+}
 
 function showAlert(it){
   if(document.hidden && 'Notification' in window && Notification.permission==='granted'){
