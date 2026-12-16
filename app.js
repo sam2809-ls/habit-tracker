@@ -1924,16 +1924,121 @@ function enPatterns(){ const all=myDocs('en').filter(f=>f.date>=pdate(todayStr()
   const eff={}; all.filter(f=>(f.lv||[]).length).forEach(f=>{ const b=R.filter(r=>r.ts<f.ts&&r.ts>=f.ts-72e5).pop(), a=R.find(r=>r.ts>=f.ts+18e5&&r.ts<=f.ts+72e5); if(b&&a) f.lv.forEach(c=>(eff[c]=eff[c]||[]).push(a.v-b.v)); });
   const E=Object.entries(eff).filter(([,d])=>d.length>=2).map(([c,d])=>{ const m=d.reduce((x,y)=>x+y,0)/d.length; return `<div style="margin:4px 0">${esc(LVN[c]||c)}: <b>${m>0?'+':''}${m.toFixed(1)}</b> <small class="muted">avg over ${d.length} times</small></div>`; }).join('');
   return `<section class="card" style="margin-bottom:14px"><h2>📈 Your patterns</h2><p class="muted" style="margin:4px 0">Last 14 days, average energy by time of day.</p>${rows||'<p class="muted">Log a few ratings and your pattern shows up here.</p>'}<h3 class="muted" style="margin:12px 0 2px;font-size:14px">What seems to lift or drop you</h3>${E||'<p class="muted" style="margin:4px 0">Rate before a lever, then again 30–90 minutes after. It needs 2 or more tries per lever.</p>'}<p class="muted" style="margin:10px 0 0;font-size:13px">Small samples, so compare and don’t judge. Tired all the time despite enough rest? Mention it to a doctor.</p></section>`; }
-function enHTML(){ const t0=todayStr(), ds=enDay(), isT=ds===t0, sl=sleepDoc(me.uid,ds), t12=x=>new Date('2000-01-01T'+x).toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'}), E=enEntries(ds), R=E.filter(f=>f.v), D=enDayDoc(ds), nb=PK.eb.length, sug=[4,3,2,2,1][nb];
+/* ---- energy score: measured from what you actually got done, the energy you logged, and your sleep ---- */
+const ES_W={out:.5,en:.3,sl:.2};
+function cycleDayOn(uid,ds){
+  const R=logicalRanges(periodRanges(uid)).filter(r=>r.f<=ds); if(!R.length) return null;
+  const last=R[R.length-1], day=dayGap(last.f,ds)+1, S=periodStats(uid);
+  if(day<1||day>60) return null;
+  return {day,cyc:S.cyc,late:!!(S.cyc&&day>S.cyc+2),start:last.f};
+}
+function outputOn(uid,ds){
+  let plan=0, done=0;
+  fun.forEach(f=>{ if(f.by!==uid) return;
+    if(f.kind==='task'){ const dn=!!f.done&&(f.doneOn?f.doneOn===ds:f.date===ds), pl=f.date===ds||f.doneOn===ds; if(pl){ plan++; if(dn) done++; } }
+    else if(f.kind==='chore'){ const sc=(f.sched||[]).includes(ds), dn=(f.ld||[]).includes(ds); if(sc||dn){ plan++; if(dn) done++; } }
+    else if(f.kind==='class'&&f.date===ds){ plan++; if(f.done) done++; } });
+  hOf(uid).filter(x=>x.start<=ds).forEach(x=>{ plan++; if(logs.has(logKey(x.id,uid,ds))) done++; });
+  return {plan,done};
+}
+function energyScore(uid,ds,noOut){
+  const O=outputOn(uid,ds), E=fun.filter(f=>f.kind==='en'&&f.by===uid&&f.date===ds&&f.v), sl=sleepDoc(uid,ds), hrs=sl&&Number(sl.hours)||0;
+  const c={};
+  if(O.plan>0&&!noOut) c.out=Math.round((0.6*(O.done/O.plan)+0.4*Math.min(1,O.done/6))*100);
+  if(E.length) c.en=Math.round((E.reduce((a,f)=>a+f.v,0)/E.length-1)/4*100);
+  if(hrs) c.sl=Math.round(Math.min(1,hrs/SLEEP_TARGET)*100);
+  const keys=Object.keys(c); if(!keys.length) return null;
+  const wsum=keys.reduce((a,k)=>a+ES_W[k],0), score=Math.round(keys.reduce((a,k)=>a+c[k]*ES_W[k],0)/wsum);
+  return {score,c,O,n:E.length,hrs};
+}
+const esLabel=n=>n>=80?'Strong':n>=60?'Steady':n>=40?'Lowish':'Very low';
+
+/* ---- reports: your energy against your cycle, so you can plan ahead ---- */
+function cycleDayAt(uid,d){
+  const R=logicalRanges(periodRanges(uid)), past=R.filter(r=>r.f<=d); if(!past.length) return null;
+  const S=periodStats(uid); let day=dayGap(past[past.length-1].f,d)+1;
+  if(!R.find(r=>r.f>d)&&d>todayStr()&&S.cyc&&day>S.cyc) day=((day-1)%S.cyc)+1;
+  return day>=1&&day<=60?day:null;
+}
+function dayVal(uid,d){
+  const ed=fun.find(f=>f.kind==='enday'&&f.by===uid&&f.date===d); if(ed&&typeof ed.sc==='number') return ed.sc;
+  const S=energyScore(uid,d,d<pdate(todayStr(),-7)); return S?S.score:null;
+}
+/* a day's score is saved once it is over, because finished tasks are cleaned up after 7 days and old habit ticks drop out */
+function snapScores(){
+  if(!me||!funLoaded) return; const t=todayStr();
+  for(let i=1;i<=7;i++){ const d=pdate(t,-i), S=energyScore(me.uid,d); if(!S) continue; const ed=enDayDoc(d); if(typeof ed.sc==='number') continue;
+    try{ if(ed.id) updateDoc(pRef(ed.id),{sc:S.score}); else addDoc(collection(cref(),'fun'),{kind:'enday',by:me.uid,date:d,at:Date.now(),sc:S.score}); }catch(e){} }
+}
+const avgOf=a=>a.length?a.reduce((x,y)=>x+y,0)/a.length:0;
+let ECR={k:'',v:null};
+function cycleModel(uid){
+  const td=todayStr(), R=logicalRanges(periodRanges(uid)), k=td+'|'+fun.length+'|'+JSON.stringify(R); if(ECR.k===k) return ECR.v;
+  const H={}, cur=R.filter(r=>r.f<=td).length-1, from=pdate(td,-180), all=[];
+  for(let d=R.length&&R[0].f>from?R[0].f:from; d<td; d=pdate(d,1)){ const v=dayVal(uid,d); if(v==null) continue; if(d>=pdate(td,-60)) all.push(v);
+    const day=cycleDayAt(uid,d), ci=R.filter(r=>r.f<=d).length-1; if(!day||ci<0||ci===cur) continue; (H[day]=H[day]||[]).push({v,ci}); }
+  const base=avgOf(all), cycles=new Set(Object.values(H).flat().map(x=>x.ci)).size;
+  const fc=day=>{ if(!day) return null; const W=[day-1,day,day+1].flatMap(n=>H[n]||[]), n=new Set(W.map(x=>x.ci)).size; if(n<2) return null; const m=avgOf(W.map(x=>x.v)); return {m:Math.round(m),diff:Math.round(m-base),n}; };
+  ECR={k,v:{base:Math.round(base),has:all.length>=5,cycles,fc}}; return ECR.v;
+}
+const fcMark=f=>!f?'·':f.diff<=-10?'▼':f.diff>=10?'▲':'●';
+function planAdvice(f){
+  if(!f) return '';
+  if(f.diff<=-10) return `Plan lighter: pick 2–3 must-dos, move heavy or boring tasks to a stronger day, and protect your sleep tonight.`;
+  if(f.diff>=10) return `A good day to put your hardest task first, and maybe move something heavy here.`;
+  return `About your usual, so plan as normal.`;
+}
+function energyReportHTML(){
+  const uid=me.uid, td=todayStr(), M=cycleModel(uid), day=cycleDayAt(uid,td), S0=periodStats(uid), f=M.fc(day);
+  let out='';
+  // cycle forecast
+  if(!periodRanges(uid).length) out+=`<p class="muted" style="margin:4px 0">Log a couple of periods and I’ll match your energy to your cycle day.</p>`;
+  else if(!day) out+=`<p class="muted" style="margin:4px 0">It’s been a long time since your last logged period, so I can’t place today in your cycle.</p>`;
+  else {
+    out+=`<p style="margin:4px 0"><b>Today is cycle day ${day}.</b></p>`;
+    out+=f?`<p style="margin:4px 0">${f.n} of your past cycles had check-ins around this day. Your score averaged <b>${f.m}</b>, which is ${f.diff===0?'right at':Math.abs(f.diff)+(f.diff>0?' points above':' points below')} your usual ${M.base}.</p><p style="margin:4px 0">${planAdvice(f)}</p>`
+      :`<p class="muted" style="margin:4px 0">${M.cycles<2?`Not enough history yet. I need check-ins across at least 2 cycles, and I have ${M.cycles}. Keep logging and this fills in.`:'Not enough check-ins around this day in your past cycles yet.'}</p>`;
+    // look ahead
+    const days=Array.from({length:7},(_,i)=>pdate(td,i)), cells=days.map(d=>{ const n=cycleDayAt(uid,d), x=M.fc(n); return `<div style="flex:1;text-align:center;min-width:0"><small class="muted" style="font-size:10px">${new Date(d+'T12:00').toLocaleDateString(undefined,{weekday:'short'})}</small><div style="font-size:16px;color:${!x?'var(--muted,#999)':x.diff<=-10?'#e0586b':x.diff>=10?'#3aa57a':'inherit'}">${fcMark(x)}</div><small class="muted" style="font-size:10px">${n?'d'+n:'–'}</small></div>`; }).join('');
+    out+=`<h3 class="muted" style="margin:12px 0 2px;font-size:14px">Next 7 days</h3><div class="row" style="gap:2px;flex-wrap:nowrap">${cells}</div><small class="muted">▼ usually lower · ● about usual · ▲ usually higher · · not enough history. Based on your own past cycles.</small>`;
+    const nx=S0.next&&dayGap(td,S0.next)>=0&&dayGap(td,S0.next)<=10?`<p class="muted" style="margin:8px 0 0">Your next period is expected around ${pShort(S0.next)} (${perIn(dayGap(td,S0.next))}).</p>`:''; out+=nx;
+  }
+  // weekly look
+  const W=Array.from({length:7},(_,i)=>pdate(td,i-6)), P=Array.from({length:7},(_,i)=>pdate(td,i-13)), sc=a=>a.map(d=>dayVal(uid,d)).filter(v=>v!=null);
+  const a=sc(W), b=sc(P), en=W.flatMap(d=>enEntries(d).filter(f=>f.v).map(f=>f.v)), sl=W.map(d=>{ const x=sleepDoc(uid,d); return x&&Number(x.hours)||0; }).filter(Boolean);
+  let wk='';
+  if(a.length){ const m=Math.round(avgOf(a)); wk+=`<p style="margin:4px 0">Score averaged <b>${m}</b> over ${a.length} day${a.length>1?'s':''}${b.length?`, ${Math.round(avgOf(b))>m?'down':Math.round(avgOf(b))<m?'up':'level'} from ${Math.round(avgOf(b))} the week before`:''}.</p>`;
+    if(en.length) wk+=`<p style="margin:4px 0">Logged energy averaged <b>${avgOf(en).toFixed(1)}</b> out of 5 across ${en.length} check-ins.</p>`;
+    if(sl.length) wk+=`<p style="margin:4px 0">Sleep averaged <b>${avgOf(sl).toFixed(1)}h</b>.</p>`;
+    const good=[],low=[]; Array.from({length:30},(_,i)=>pdate(td,-i-1)).forEach(d=>{ const x=sleepDoc(uid,d), v=dayVal(uid,d), h=x&&Number(x.hours)||0; if(!h||v==null) return; (h>=SLEEP_TARGET?good:low).push(v); });
+    if(good.length>=3&&low.length>=3) wk+=`<p style="margin:4px 0">Over the last month, on days after ${SLEEP_TARGET}h+ sleep your score averaged <b>${Math.round(avgOf(good))}</b>, against <b>${Math.round(avgOf(low))}</b> after less.</p>`;
+    const hr=Array.from({length:12},()=>[]); Array.from({length:30},(_,i)=>pdate(td,-i)).forEach(d=>enEntries(d).filter(f=>f.v).forEach(f=>hr[Math.min(11,Math.floor(hrs(f.ts)/2))].push(f.v)));
+    const bt=hr.map((x,i)=>({i,n:x.length,m:avgOf(x)})).filter(x=>x.n>=3).sort((x,y)=>y.m-x.m)[0];
+    if(bt) wk+=`<p style="margin:4px 0">Your best window lately is <b>${bt.i*2}:00–${bt.i*2+2}:00</b> (average ${bt.m.toFixed(1)}). Put your hardest work there.</p>`;
+  } else wk=`<p class="muted" style="margin:4px 0">Nothing logged in the last 7 days yet.</p>`;
+  return `<section class="card" style="margin-bottom:14px"><h2>📅 Energy &amp; cycle report</h2>${out}<h3 class="muted" style="margin:14px 0 2px;font-size:14px">Last 7 days</h3>${wk}<small class="muted" style="display:block;margin-top:8px">These are patterns in your own data and they can be wrong, especially early on. Use them to plan, not to predict. If you’re worn out all the time or your cycle changes a lot, mention it to a doctor.</small></section>`;
+}
+function energyScoreHTML(ds){
+  const S=energyScore(me.uid,ds); if(!S) return `<section class="card" style="margin-bottom:14px"><h2>🎯 Energy score</h2><p class="muted" style="margin:4px 0 0">Your score builds from what you get done, the energy you log and your sleep. Tick a task, habit or chore, or log a rating, and it appears here.</p></section>`;
+  const bar=(ic,t,v,sub)=>`<div class="row" style="gap:8px;flex-wrap:nowrap;align-items:center;margin:6px 0"><span style="width:96px;font-size:13px">${ic} ${t}</span><div style="flex:1;height:8px;border-radius:6px;background:var(--line)">${v==null?'':`<div style="height:100%;width:${v}%;border-radius:6px;background:var(--me)"></div>`}</div><small class="muted" style="width:92px;text-align:right">${sub}</small></div>`;
+  const days=Array.from({length:7},(_,i)=>pdate(ds,i-6)), tr=days.map(d=>{ const x=energyScore(me.uid,d); return `<div style="flex:1;text-align:center"><div style="height:44px;display:flex;align-items:flex-end;justify-content:center"><div style="width:70%;height:${x?Math.max(4,x.score*0.44):2}px;border-radius:4px;background:${x?'var(--me)':'var(--line)'};opacity:${d===ds?1:.55}"></div></div><small class="muted" style="font-size:10px">${x?x.score:'–'}</small><br><small class="muted" style="font-size:10px">${new Date(d+'T12:00').toLocaleDateString(undefined,{weekday:'narrow'})}</small></div>`; }).join('');
+  return `<section class="card" style="margin-bottom:14px"><h2>🎯 Energy score</h2><div style="display:flex;align-items:baseline;gap:8px;margin:4px 0"><b style="font-size:34px">${S.score}</b><span class="muted">/ 100 · ${esLabel(S.score)}</span></div>
+  ${bar('✅','Done',S.c.out,S.O.plan?`${S.O.done} of ${S.O.plan}`:'nothing planned')}${bar('⚡','Logged',S.c.en,S.n?`${S.n} check-in${S.n>1?'s':''}`:'none yet')}${bar('😴','Sleep',S.c.sl,S.hrs?`${Math.round(S.hrs*10)/10}h`:'not logged')}
+  <small class="muted" style="display:block;margin-top:6px">Half is what you completed (tasks, habits, chores, classes), 30% is the energy you logged and 20% is sleep. Anything missing is left out, not counted as zero.</small>
+  <div class="row" style="gap:4px;flex-wrap:nowrap;margin-top:10px">${tr}</div></section>`;
+}
+function enHTML(){ const t0=todayStr(), ds=enDay(), isT=ds===t0, sl=sleepDoc(me.uid,ds), t12=x=>new Date('2000-01-01T'+x).toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'}), E=enEntries(ds), R=E.filter(f=>f.v), D=enDayDoc(ds), cy=cycleDayOn(me.uid,ds), nb=PK.eb.length, sug=[4,3,2,2,1][nb];
   const X=h=>22+h/24*310, Y=v=>10+(5-v)/4*116, f1=n=>n.toFixed(1), pts=R.map(f=>[X(hrs(f.ts)),Y(f.v),f]);
   const svg=`<svg viewBox="0 0 340 152" style="width:100%;height:auto" role="img" aria-label="Energy through the day">${[1,2,3,4,5].map(v=>`<line x1="22" x2="332" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="16" y="${Y(v)+3}" font-size="9" text-anchor="end" fill="currentColor" opacity=".6">${v}</text>`).join('')}${[0,4,8,12,16,20,24].map(h=>`<text x="${X(h)}" y="150" font-size="9" text-anchor="middle" fill="currentColor" opacity=".6">${h}</text>`).join('')}${pts.length>1?`<polyline points="${pts.map(q=>f1(q[0])+','+f1(q[1])).join(' ')}" fill="none" stroke="var(--me)" stroke-width="2"/>`:''}${pts.map(([x,y,f])=>`<circle cx="${f1(x)}" cy="${f1(y)}" r="4" fill="var(--me)"/>${f.t?`<text x="${f1(x)}" y="${f1(y-7)}" font-size="10" font-weight="700" text-anchor="middle" fill="#e0457b">T</text>`:''}`).join('')}${E.filter(f=>(f.lv||[]).length).map(f=>`<text x="${f1(X(hrs(f.ts)))}" y="140" font-size="9" text-anchor="middle" fill="currentColor">${f.lv[0]}</text>`).join('')}</svg>`;
   return `<section class="card" style="margin-bottom:14px"><div class="row" style="justify-content:space-between;align-items:center"><button class="btn ghost small" data-emo="-1" aria-label="Previous day">‹</button><div style="text-align:center"><b>${isT?'Today':pDay(ds)}</b>${isT?'':`<div><button class="btn ghost small" data-emo="0" style="margin-top:4px">Back to today</button></div>`}</div><button class="btn ghost small" data-emo="1" aria-label="Next day"${isT?' disabled':''}>›</button></div></section>`+
+  energyScoreHTML(ds)+
+  (isT?energyReportHTML():'')+
   (isT?enStatusHTML():'')+
   (isT?`<section class="card" style="margin-bottom:14px"><h2>⚡ How’s your energy right now?</h2><div class="dchips" style="grid-template-columns:repeat(5,1fr);margin-top:8px">${[1,2,3,4,5].map(n=>`<button class="dchip" data-env="${n}" aria-label="Energy ${n}, ${ENL[n]}" style="height:48px;font-size:18px">${n}</button>`).join('')}</div><div class="dchips" style="grid-template-columns:repeat(5,1fr);margin-top:4px">${[1,2,3,4,5].map(n=>`<small class="muted" style="text-align:center;font-size:11px">${ENL[n]}</small>`).join('')}</div><button class="btn ${PK.et?'':'ghost '}small" data-etog style="margin-top:10px">T · tense or anxious${PK.et?' ✓':''}</button><p class="muted" style="margin:6px 0 0;font-size:13px">Turn T on first if you feel tense, then tap your number.</p>
   <details style="margin-top:10px"><summary class="muted">Not sure? Quick body check</summary><div style="margin-top:6px">${['eyes heavy or dry','yawning or slumping','brain foggy','hard to start a boring task'].map((x,i)=>`<div class="ptask"><button class="pchk" data-ebody="${i}" aria-label="${x}">${PK.eb.includes(i)?'☑':'☐'}</button><span class="ptxt">${x}</span></div>`).join('')}<p style="margin:6px 0 0">More ticks means a lower number. Suggests about <b>${sug}</b>. Sad but wide awake is still a 4.</p></div></details></section>`+
   `<section class="card" style="margin-bottom:14px"><h2>🧪 Log a lever</h2><p class="muted" style="margin:4px 0 8px">Tap when you do one. It’s stamped with the time.</p><div class="row" style="gap:6px;flex-wrap:wrap">${LV.map(([c,n])=>`<button class="btn ghost small" data-elv="${c}" aria-label="Log ${n}">${n}</button>`).join('')}</div></section>`:'')+
   `<section class="card" style="margin-bottom:14px"><h2>Your day</h2>${svg}<small class="muted">Hours of the day along the bottom. T marks a tense moment, letters mark levers.</small></section>`+
-  `<section class="card" style="margin-bottom:14px"><div class="row" style="gap:6px;flex-wrap:nowrap"><div style="flex:1;min-width:0"><small class="muted">Sleep (from your Sleep tab)</small><div>${sl?`${sleepBlocks(sl).map(x=>`${t12(x.bed)} → ${t12(x.wake)}`).join(', ')} · ${sl.hours}h`:'<span class="muted">Not logged yet</span>'}</div></div><label style="flex:1;min-width:0"><small class="muted">Cycle day (optional)</small><input type="number" inputmode="numeric" data-eday="cd" value="${esc(String(D.cd===undefined?'':D.cd))}" aria-label="Cycle day" style="width:100%"></label></div><textarea data-eday="note" rows="2" placeholder="Notes for the day" aria-label="Notes" style="width:100%;margin-top:8px">${esc(D.note||'')}</textarea>${E.map(f=>`<div class="ptask"><span class="ptxt"><b>${tm(f.ts)}</b> ${f.v?`${f.v} · ${ENL[f.v]}${f.t?' · tense':''}`:''}${(f.lv||[]).map(c=>' '+esc(LVN[c]||c)).join('')}</span><button class="pdel" data-fdel="${f.id}" aria-label="Delete">✕</button></div>`).join('')}</section>`+enPatterns(); }
+  `<section class="card" style="margin-bottom:14px"><div class="row" style="gap:6px;flex-wrap:nowrap"><div style="flex:1;min-width:0"><small class="muted">Sleep (from your Sleep tab)</small><div>${sl?`${sleepBlocks(sl).map(x=>`${t12(x.bed)} → ${t12(x.wake)}`).join(', ')} · ${sl.hours}h`:'<span class="muted">Not logged yet</span>'}</div></div><div style="flex:1;min-width:0"><small class="muted">Cycle day (automatic)</small><div>${cy?`<b>Day ${cy.day}</b>${cy.cyc?` <span class="muted">of about ${cy.cyc}</span>`:''}${cy.late?' <small class="muted">· later than usual</small>':''}`:`<span class="muted">${periodRanges(me.uid).length?'Too long since your last period to count':'Log a period to start counting'}</span>`}</div></div></div><textarea data-eday="note" rows="2" placeholder="Notes for the day" aria-label="Notes" style="width:100%;margin-top:8px">${esc(D.note||'')}</textarea>${E.map(f=>`<div class="ptask"><span class="ptxt"><b>${tm(f.ts)}</b> ${f.v?`${f.v} · ${ENL[f.v]}${f.t?' · tense':''}`:''}${(f.lv||[]).map(c=>' '+esc(LVN[c]||c)).join('')}</span><button class="pdel" data-fdel="${f.id}" aria-label="Delete">✕</button></div>`).join('')}</section>`+enPatterns(); }
 async function addDeadline(){ const t=PD.dt.trim(); if(!t||!PD.dd){ toast('Add a title and a date'); return; }
   const d={kind:'deadline',by:me.uid,title:t.slice(0,120),course:PD.dc.trim().slice(0,60),date:PD.dd,done:false,doneOn:null,at:Date.now()}; PD.dt=PD.dc=PD.dd=''; calSel=''; planSig=''; renderPlan(); toast('Deadline added ✓');
   try{ await addDoc(collection(cref(),'fun'),d); }catch(e){ console.error(e); toast('Couldn’t save the deadline. Check your connection and try again.'); } }
@@ -2206,7 +2311,7 @@ function enStatusHTML(){
 }
 function energyBox(){ const L=enEntries(todayStr()).filter(f=>f.v).pop(), PE=partnerEn(), pid=couple&&me?partnerId():null;
   const pline=pid?`<div class="muted" style="font-size:13px;margin-top:2px">💗 ${esc(nameOf(pid))}: ${PE?`${PE.v} (${ENL[PE.v]}) at ${tm(PE.ts)}`:'no check-in yet today'}</div>`:'';
-  return `<button class="calbox" data-eopen aria-expanded="${enOpen}"><span style="float:right">${enOpen?'▾':'▸'}</span>⚡ <b>Energy</b><div class="muted" style="font-size:13px;margin-top:2px">${L?`You: ${L.v} (${ENL[L.v]}) at ${tm(L.ts)}`:'Log how you feel, levers and your day graph'}</div>${pline}</button>${enOpen?enHTML():''}`; }
+  return `<button class="calbox" data-eopen aria-expanded="${enOpen}"><span style="float:right">${enOpen?'▾':'▸'}</span>⚡ <b>Energy</b><div class="muted" style="font-size:13px;margin-top:2px">${L?`You: ${L.v} (${ENL[L.v]}) at ${tm(L.ts)}`:'Log how you feel, levers and your day graph'}</div>${(()=>{ try{ const M=cycleModel(me.uid), dy=cycleDayAt(me.uid,todayStr()), f=M.fc(dy); return f&&Math.abs(f.diff)>=10?`<div class=\"muted\" style=\"font-size:13px;margin-top:2px\">📅 Cycle day ${dy}: ${f.diff<0?'usually a lower-energy day for you, plan lighter':'usually a higher-energy day for you'}</div>`:''; }catch(e){ return ''; } })()}${(()=>{ const q=energyScore(me.uid,todayStr()); return q?`<div class="muted" style="font-size:13px;margin-top:2px">🎯 Energy score today: <b>${q.score}</b> · ${esLabel(q.score)}</div>`:''; })()}${pline}</button>${enOpen?enHTML():''}`; }
 function renderPlan(){
   const el=$('planbody'); if(!el||!me) return;
   const dia=planTab==='diary', pt=dia?null:PT[planTab], head=dia?`<b style="flex:1;font-size:19px">📔 Diary</b>`:pt?`<button class="btn ghost small" data-ptab="diary" aria-label="Back to diary">‹</button><b style="flex:1;font-size:17px">${pt[0]} ${pt[1]}</b>`:`<b style="flex:1;font-size:19px">📝 Today</b>`;
@@ -2217,7 +2322,7 @@ function renderPlan(){
 /* finished tasks are deleted 7 days after you ticked them (checked once per day, mine only) */
 let planCleanDay='';
 function planClean(){
-  const t=todayStr(); if(planCleanDay===t||!funLoaded) return; planCleanDay=t; const cut=pdate(t,-7);
+  const t=todayStr(); if(planCleanDay===t||!funLoaded) return; planCleanDay=t; const cut=pdate(t,-7); try{ snapScores(); }catch(e){ console.error(e); }
   [...myTasks(),...myDocs('deadline')].filter(f=>f.done&&(f.doneOn||f.date||t)<=cut).forEach(f=>deleteDoc(pRef(f.id)).catch(()=>{}));
 }
 /* Redraw only when the markup actually changed, and never lose half-typed text in the add boxes. */
@@ -2228,7 +2333,7 @@ function planLive(){
   if(!me) return;
   { const a=document.activeElement; if(isTyping()&&!(a.dataset&&a.dataset.pin)){ planSig=''; pendingRender=true; return; } }
   planClean(); planCarry(); bkNudge();
-  const sig=JSON.stringify(fun.filter(f=>f.by===me.uid&&(f.kind==='task'||f.kind==='deadline'||f.kind==='chore'||f.kind==='class'||f.kind==='acad'||f.kind==='buy'||f.kind==='mon'||f.kind==='fset'||f.kind==='routine')).map(f=>[f.counts,f.target,f.id,f.text||f.title,f.date,f.done,f.sched,f.ld,f.course,f.time,f.topics,f.student,f.amt,f.type,f.save,f.invest,f.mo,f.cat,f.cov,f.who]))+JSON.stringify(fun.filter(f=>f.by===me.uid&&['bud','spd','goal','quest','bill','bpay','exam','en','enday','alloc','gift','good'].includes(f.kind)))+JSON.stringify(fun.filter(f=>f.kind==='sch'||f.kind==='schp'||(f.by!==me.uid&&(f.kind==='class'||f.kind==='exam'))))+JSON.stringify([(partnerEn()||{}).ts||0,fun.filter(f=>f.kind==='status'||f.kind==='quick').map(f=>[f.id,f.emoji,f.text,f.at])])+tab+planWk+planTab+calOff+Object.values(calOpen).join()+calSel; if(sig===planSig) return; planSig=sig;
+  const sig=JSON.stringify(fun.filter(f=>f.by===me.uid&&(f.kind==='task'||f.kind==='deadline'||f.kind==='chore'||f.kind==='class'||f.kind==='acad'||f.kind==='buy'||f.kind==='mon'||f.kind==='fset'||f.kind==='routine')).map(f=>[f.counts,f.target,f.id,f.text||f.title,f.date,f.done,f.sched,f.ld,f.course,f.time,f.topics,f.student,f.amt,f.type,f.save,f.invest,f.mo,f.cat,f.cov,f.who]))+JSON.stringify(fun.filter(f=>f.by===me.uid&&['bud','spd','goal','quest','bill','bpay','exam','en','enday','alloc','gift','good'].includes(f.kind)))+JSON.stringify(fun.filter(f=>f.kind==='sch'||f.kind==='schp'||(f.by!==me.uid&&(f.kind==='class'||f.kind==='exam'))))+JSON.stringify([(partnerEn()||{}).ts||0,fun.filter(f=>f.kind==='status'||f.kind==='quick').map(f=>[f.id,f.emoji,f.text,f.at])])+logs.size+JSON.stringify(sleepDoc(me.uid,enDay())||0)+JSON.stringify(periodRanges(me.uid))+tab+planWk+planTab+calOff+Object.values(calOpen).join()+calSel; if(sig===planSig) return; planSig=sig;
   const ae=document.activeElement, fid=ae&&ae.dataset&&ae.dataset.pin?ae.id:'', st=fid?(ae.dataset.kin?PK[ae.dataset.kin]:ae.dataset.draft?PD[ae.dataset.draft]:undefined):undefined, fv=fid?(st!==undefined?String(st):ae.value):'', ss=fid?ae.selectionStart:0;
   renderPlanBox(); renderPlanChip(); if(!$('planmodal').classList.contains('hidden')) renderPlan(); refreshMaster();
   if(fid){ const n=$(fid); if(n){ n.value=fv; n.focus(); try{ n.setSelectionRange(ss,ss); }catch(e){} } }
