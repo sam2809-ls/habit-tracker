@@ -2444,7 +2444,7 @@ const DRAW_PROMPTS=['Our future home','How I feel right now','Us as cartoon anim
 const DRAW_COLOURS=['#222222','#d62839','#f77f00','#f2b134','#2a9d4a','#2563eb','#7a5cff','#e0457b','#8b5a2b','#ffffff'];
 let playOpen=null;
 const PL={ga:['','',''],gg:['','',''],cn:'',sk:{strokes:[],color:'#222222',size:5}};
-const monOf=ds=>{ const [y,m,d]=ds.split('-').map(Number); const dt=new Date(y,m-1,d); dt.setDate(dt.getDate()-((dt.getDay()+6)%7)); return fmt(dt); };
+const chalWeek=ds=>{ const [y,m,d]=ds.split('-').map(Number); const dt=new Date(y,m-1,d); dt.setDate(dt.getDate()-((dt.getDay()+6)%7)); return fmt(dt); };
 const weekIdx=wk=>{ const [y,m,d]=wk.split('-').map(Number); return Math.floor(Date.UTC(y,m-1,d)/864e5/7); };
 const chalOf=wk=>CHALLENGES[weekIdx(wk)%CHALLENGES.length];
 const chalDoc=(uid,wk)=>fun.find(f=>f.kind==='chal'&&f.uid===uid&&f.week===wk);
@@ -2455,7 +2455,7 @@ const drRounds=()=>fun.filter(f=>f.kind==='dround').sort((a,b)=>(b.at||0)-(a.at|
 const drDoc=(uid,rid)=>fun.find(f=>f.kind==='draw'&&f.uid===uid&&f.round===rid);
 function playBadge(k,pid){
   if(!pid) return false;
-  if(k==='chal') return !chalDoc(me.uid,monOf(todayStr()));
+  if(k==='chal') return !chalDoc(me.uid,chalWeek(todayStr()));
   if(k==='gmd'){ const d=todayStr(); return !!gmdDoc(pid,d)&&!gmdgDoc(me.uid,d); }
   const r=drRounds()[0]; return !!r&&!drDoc(me.uid,r.id);
 }
@@ -2468,7 +2468,7 @@ function playCard(pid){
 }
 /* --- weekly challenge --- */
 function chalHTML(pid){
-  const wk=monOf(todayStr()), mine=chalDoc(me.uid,wk), theirs=pid?chalDoc(pid,wk):null;
+  const wk=chalWeek(todayStr()), mine=chalDoc(me.uid,wk), theirs=pid?chalDoc(pid,wk):null;
   const both=new Set(); for(const f of fun) if(f.kind==='chal'&&f.uid===me.uid&&pid&&chalDoc(pid,f.week)) both.add(f.week);
   const state=r=>r?`✅ ${esc(r.note||'done')}`:'<span class="muted">not yet</span>';
   return `<div class="pbody"><p class="muted" style="margin:0">This week’s challenge (it changes every Monday)</p>
@@ -2480,10 +2480,10 @@ function chalHTML(pid){
     <p class="muted" style="margin:10px 0 0;font-size:14px">${both.size?`Challenges you’ve both finished: <b>${both.size}</b>`:'Finish one together to start your collection.'}</p></div>`;
 }
 async function chalDone(){
-  const wk=monOf(todayStr()); const note=($('chn')?$('chn').value:'').trim().slice(0,140); PL.cn='';
+  const wk=chalWeek(todayStr()); const note=($('chn')?$('chn').value:'').trim().slice(0,140); PL.cn='';
   await setDoc(doc(cref(),'fun',`chal_${wk}_${me.uid}`),{kind:'chal',week:wk,uid:me.uid,note,at:Date.now()}); toast('Nice 🎯');
 }
-async function chalUndo(){ const wk=monOf(todayStr()), d=chalDoc(me.uid,wk); if(d) await deleteDoc(doc(cref(),'fun',d.id)); }
+async function chalUndo(){ const wk=chalWeek(todayStr()), d=chalDoc(me.uid,wk); if(d) await deleteDoc(doc(cref(),'fun',d.id)); }
 /* --- guess my day --- */
 function gmdHTML(pid){
   const d=todayStr(), qs=gmdQs(d), mine=gmdDoc(me.uid,d), theirs=pid?gmdDoc(pid,d):null, myG=pid?gmdgDoc(me.uid,d):null;
@@ -3209,14 +3209,14 @@ document.addEventListener('click',e=>{ if(!menuEl.contains(e.target)) closeMenu(
 /* ---------- our colours (accent per person) + what's new ---------- */
 const ACC_DEFAULT_ME='#e0457b', ACC_DEFAULT_YOU='#1f9d8f';
 const ACC_PRESETS=[['Rose','#e0457b'],['Burgundy','#800020'],['Red','#d62839'],['Coral','#e8604c'],['Orange','#e07b00'],['Gold','#b8860b'],['Olive','#708238'],['Green','#2a9d4a'],['Teal','#1f9d8f'],['Sky','#2f8fd8'],['Blue','#2563eb'],['Navy','#1d2f6f'],['Purple','#7a5cff'],['Plum','#8e3b8f'],['Lavender','#9b87d6'],['Brown','#8b5a2b'],['Slate','#5b6b7f']];
-const hexRgb=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));
-const mixHex=(a,b,t)=>{ const A=hexRgb(a),B=hexRgb(b); return '#'+A.map((v,i)=>Math.round(v*(1-t)+B[i]*t).toString(16).padStart(2,'0')).join(''); };
+const accRgb=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));
+const accMix=(a,b,t)=>{ const A=accRgb(a),B=accRgb(b); return '#'+A.map((v,i)=>Math.round(v*(1-t)+B[i]*t).toString(16).padStart(2,'0')).join(''); };
 const accOf=uid=>{ const c=couple&&couple.accents&&couple.accents[uid]; return /^#[0-9a-f]{6}$/i.test(c||'')?c:null; };
 function applyAccents(){
   if(!couple||!me) return;
   const pid=partnerId(), dark=!!(window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches), r=document.documentElement.style;
-  const m=accOf(me.uid)||ACC_DEFAULT_ME, y=(pid&&accOf(pid))||ACC_DEFAULT_YOU, soft=c=>dark?mixHex(c,'#16132a',.72):mixHex(c,'#ffffff',.86);
-  r.setProperty('--me',m); r.setProperty('--you',y); r.setProperty('--me-soft',soft(m)); r.setProperty('--you-soft',soft(y)); r.setProperty('--me-2',mixHex(m,'#ffffff',.25));
+  const m=accOf(me.uid)||ACC_DEFAULT_ME, y=(pid&&accOf(pid))||ACC_DEFAULT_YOU, soft=c=>dark?accMix(c,'#16132a',.72):accMix(c,'#ffffff',.86);
+  r.setProperty('--me',m); r.setProperty('--you',y); r.setProperty('--me-soft',soft(m)); r.setProperty('--you-soft',soft(y)); r.setProperty('--me-2',accMix(m,'#ffffff',.25));
   const tc=document.querySelector('meta[name="theme-color"]'); if(tc) tc.setAttribute('content',m);
 }
 async function setAccent(uid,hex){
