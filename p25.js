@@ -1,3 +1,4 @@
+import {roomTab,bindRoom} from "./myroom.js?v=1";
 /* "25" — private personal space inside Our Road to Ready. Stored only in users/{uid}.p25, never in couples/*,
    so it never touches readiness, the kitten, or your partner's view. */
 const TITLES=['Seedling','Apprentice','Explorer','Builder','Scholar','Strategist','Architect','Legend'];
@@ -285,7 +286,7 @@ const CSS=`#v-p25 .hero{position:relative;text-align:center;padding:14px 12px 16
 #v-p25 .lvup{margin:0 0 10px;padding:8px 12px;border-radius:14px;background:var(--gold);color:#1b1405;font-weight:800;animation:p25pop .6s cubic-bezier(.2,1.4,.4,1)}
 @keyframes p25pop{from{transform:scale(.7);opacity:0}}
 #v-p25 .pc{background:var(--card);border:1.5px solid var(--line);border-radius:16px;padding:16px;margin-bottom:12px}
-#v-p25 .sub{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:14px}#v-p25 .sub button{display:grid;justify-items:center;gap:3px;border:1.5px solid var(--line);background:var(--card);color:var(--muted);border-radius:16px;padding:10px 4px 8px;font-weight:700;font-size:13px;transition:transform .2s,background .2s}#v-p25 .sub button b{font-size:20px;line-height:1;filter:grayscale(1);opacity:.7}
+#v-p25 .sub{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin-bottom:14px}#v-p25 .sub button{display:grid;justify-items:center;gap:3px;border:1.5px solid var(--line);background:var(--card);color:var(--muted);border-radius:16px;padding:10px 4px 8px;font-weight:700;font-size:13px;transition:transform .2s,background .2s}#v-p25 .sub button b{font-size:20px;line-height:1;filter:grayscale(1);opacity:.7}
 #v-p25 .sub button[aria-pressed=true]{background:var(--gold);border-color:var(--gold);color:#1b1405;transform:translateY(-2px)}#v-p25 .sub button[aria-pressed=true] b{filter:none;opacity:1}
 #v-p25 .jr{display:grid;grid-template-columns:repeat(28,1fr);gap:3px;margin-top:12px}#v-p25 .jr i{aspect-ratio:1;border-radius:3px;background:var(--line)}#v-p25 .jr i.d{background:var(--you)}#v-p25 .jr i.b{background:var(--gold)}#v-p25 .jr i.n{background:var(--gold);animation:p25n 1.6s ease-in-out infinite}@keyframes p25n{50%{transform:scale(1.8);opacity:.6}}
 #v-p25 .tk{display:flex;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--line)}#v-p25 .tk:first-child{border-top:0}
@@ -320,6 +321,12 @@ const moodOf=(m,w,sk)=>m===0?(w===0&&sk>=3?'Thriving 🌟':'Doing well 🙂'):m<
 export function p25Progress(){if(!ctx||!loaded||!P||P.step<99)return{on:false,pct:0,done:0,total:0};const d=ctx.todayStr(),total=P.tasks.length,done=P.tasks.filter(t=>isDone(t,d)).length;return{on:true,pct:total?Math.round(done/total*100):0,done,total}}
 export function p25Tasks(){if(!ctx||!loaded||!P||P.step<99)return[];const d=ctx.todayStr();return P.tasks.filter(t=>!(t.link&&t.link.k==='h'&&hab(t.link.id))).map(t=>{const c=cats().find(x=>x.id===t.cat)||{};return{id:t.id,t:t.t,cat:c.n||'',ic:c.ic||'🌱',done:isDone(t,d)}})}
 export function p25Toggle(id){if(!P)return;const t=P.tasks.find(q=>q.id===id);if(!t)return;const dt=ctx.todayStr(),day=P.days[dt]=P.days[dt]||{};if(day[t.id])delete day[t.id];else day[t.id]=1;save();draw()}
+export function p25Quests(){if(!ctx||!loaded||!P||P.step<99)return[];const w=(P.wk||{})[mon()]||{},q=[];
+ if(w.main&&String(w.main).trim())q.push({id:'md',t:String(w.main).trim(),ic:'👑',sub:'Main quest · this week',done:!!w.md});
+ [['s1','s1d'],['s2','s2d'],['s3','s3d']].forEach(([k,f],i)=>{if(w[k]&&String(w[k]).trim())q.push({id:f,t:String(w[k]).trim(),ic:'🗡️',sub:'Side quest '+(i+1)+' · this week',done:!!w[f]})});
+ if(w.wild&&String(w.wild).trim())q.push({id:'wd',t:String(w.wild).trim(),ic:'🃏',sub:'Wild card · this week',done:!!w.wd});
+ return q}
+export function p25QuestToggle(flag){if(!P)return;const w=P.wk[mon()]=P.wk[mon()]||{};w[flag]=!w[flag];save();draw()}
 export function p25Week(){const N=jr().weeks,w=wkNow();return{n:Math.min(Math.max(w,1),N),left:Math.max(0,N-Math.max(w,1)),total:N}}
 function stats(){const x=xp(),lv=Math.floor(x/300)+1,st=Math.min(7,lv-1),m=miss();return{x,lv,st,m,w:clamp(m/10),title:TITLES[st],pr:(x%300)/300}}
 function mood(s){if(s.m===0)return s.w===0&&streak()>=3?'Thriving 🌟':'Doing well 🙂';return s.m<=2?'A bit low…':s.m<=5?'Worn down 😔':'Miserable. Please tick something 🥺'}
@@ -389,10 +396,11 @@ function drawInner(){const el=$('v-p25');if(!el)return;if(!$('p25css')){const s=
  if(!loaded||!P){el.innerHTML='<div class="pc muted">Loading your 25…</div>';return}
  sync();if(P.step<99){el.innerHTML=P.step===98?jsetup():onboarding();return}
  pub();
- const v={today,week,goals:goalsV,wins:winsV}[P.sub]();
- el.innerHTML=`<div class="sub">${[['today','🌤','Today'],['week','🗓','Week'],['goals','🎯','Goals'],['wins','🏆','Wins']].map(([k,i,l])=>`<button data-a="sub" data-v="${k}" aria-pressed="${P.sub===k}"><b aria-hidden="true">${i}</b>${l}</button>`).join('')}</div>${v}`}
+ const v=({today,week,goals:goalsV,wins:winsV,room:()=>roomTab(P)}[P.sub]||today)();
+ el.innerHTML=`<div class="sub">${[['today','🌤','Today'],['week','🗓','Week'],['goals','🎯','Goals'],['wins','🏆','Wins'],['room','🏠','Room']].map(([k,i,l])=>`<button data-a="sub" data-v="${k}" aria-pressed="${P.sub===k}"><b aria-hidden="true">${i}</b>${l}</button>`).join('')}</div>${v}`}
 
 function bind(el){
+ bindRoom(el,()=>P,save,draw);
  el.addEventListener('input',e=>{const t=e.target,f=t.dataset.f;if(!f)return;const id=t.dataset.id;
   if(f==='name')P.name=t.value;else if(f==='tt')P.tasks.find(x=>x.id===id).t=t.value;else if(f==='wk')P.wk[mon()][t.dataset.k]=t.value;
   else if(f==='gt')P.goals.find(x=>x.id===id).t=t.value;else if(f==='gs')P.goals.find(x=>x.id===id).sp=t.value;else if(f==='feel')P.feel=t.value;else if(f==='gpdir'){P.gp=P.gp||{dir:'',how:[],drop:[]};P.gp.dir=t.value}else if(f==='jdob'&&P.js)P.js.dob=t.value;else if(f==='jage'&&P.js)P.js.age=+t.value;save()});

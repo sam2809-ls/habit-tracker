@@ -15,7 +15,7 @@ import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, createUserWith
   from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { getFirestore, initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, getDoc, setDoc, updateDoc, deleteDoc, addDoc, collection, query, where,
   onSnapshot, arrayUnion, serverTimestamp, getDocs } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { initP25, renderP25, p25Progress, p25Week, p25Summary, p25View, p25Look, p25Tasks, p25Toggle } from "./p25.js?v=16";
+import { initP25, renderP25, p25Progress, p25Week, p25Summary, p25View, p25Look, p25Tasks, p25Toggle, p25Quests, p25QuestToggle } from "./p25.js?v=18";
 import { initStudy, renderStudy, stopStudyAmb, renderBubble, openStudy, studyMode } from "./study.js?v=34";
 
 const app = initializeApp(firebaseConfig);
@@ -1043,6 +1043,8 @@ function feedItems(){
     else if(f.kind==='jarnote'&&f.to===me.uid) t=[`${who} left you a note 🫙`,'Pull it from the love jar'];
     else if(f.kind==='dua'&&f.by===pid) t=[`${who} added a dua 🤲`,f.title];
     else if(f.kind==='wish'&&f.by===pid) t=[`${who} added to When we meet`,f.title];
+    else if(f.kind==='knock'&&f.from===pid&&f.to===me.uid) t=[`${who} is knocking on your room door 🚪`,'Open Who I’m becoming → Room to let them in'];
+    else if(f.kind==='roomshare'&&f.owner===pid) t=[`${who} opened their room door for you 🚪✨`,'Open Who I’m becoming → Room to visit'];
     else if(f.kind==='chal'&&f.uid===pid) t=[`${who} finished this week’s challenge 🎯`,f.note||''];
     else if(f.kind==='gmd'&&f.uid===pid) t=[`${who} locked in their answers 🕵️`,'Come and guess their day'];
     else if(f.kind==='gmdg'&&f.uid===pid) t=[`${who} guessed your day 👀`,''];
@@ -2604,6 +2606,22 @@ function playBind(pid){
   skBind(); loadPhotos();
 }
 
+/* ---------- room visits (knock, let in, close the door) ---------- */
+window.rrRoomApi={
+  state(){
+    const pid=partnerId(); if(!pid||!me) return null; const now=Date.now();
+    const mine=fun.find(f=>f.kind==='roomshare'&&f.owner===me.uid&&f.till>now), theirs=fun.find(f=>f.kind==='roomshare'&&f.owner===pid&&f.till>now);
+    const kin=fun.find(f=>f.kind==='knock'&&f.from===pid&&f.to===me.uid&&now-f.at<6*36e5), kout=fun.find(f=>f.kind==='knock'&&f.from===me.uid&&f.to===pid&&now-f.at<6*36e5);
+    return {pid,pname:nameOf(pid),knockIn:!!kin&&!mine,knockOut:!!kout&&!theirs,doorOpen:!!mine,theirShare:theirs||null};
+  },
+  async knock(){ const pid=partnerId(); if(!pid) return; try{ await setDoc(doc(cref(),'fun',`knock_${me.uid}`),{kind:'knock',from:me.uid,to:pid,at:Date.now()}); toast('Knock knock 🚪'); }catch(e){ toast('Couldn’t knock. Check your connection.'); } },
+  async letIn(cfg){ const pid=partnerId(); if(!pid) return;
+    try{ await setDoc(doc(cref(),'fun',`roomshare_${me.uid}`),{kind:'roomshare',owner:me.uid,room:JSON.stringify(cfg),till:Date.now()+2*36e5,at:Date.now()}); toast('Door is open for 2 hours 🚪✨'); }catch(e){ toast('Couldn’t open the door.'); return; }
+    try{ await deleteDoc(doc(cref(),'fun',`knock_${pid}`)); }catch(e){} },
+  async notNow(){ const pid=partnerId(); if(!pid) return; try{ await deleteDoc(doc(cref(),'fun',`knock_${pid}`)); }catch(e){} },
+  async close(){ try{ await deleteDoc(doc(cref(),'fun',`roomshare_${me.uid}`)); toast('Door closed 🔒'); }catch(e){} },
+  refresh(cfg){ const mine=fun.find(f=>f.kind==='roomshare'&&f.owner===me.uid&&f.till>Date.now()); if(mine) updateDoc(doc(cref(),'fun',mine.id),{room:JSON.stringify(cfg)}).catch(()=>{}); }
+};
 /* ---------- our kitten ---------- */
 const CARE=[
   ['water','Drink water','💧',h=>/water|hydrat/i.test(h.name)],
@@ -3240,7 +3258,9 @@ $('accclose').onclick=()=>$('accmodal').classList.add('hidden');
 $('accmodal').onclick=e=>{ if(e.target===$('accmodal')) $('accmodal').classList.add('hidden'); };
 
 const WHATS_NEW=[
-  {v:'2026-12-20b',t:'20 December 2026',items:[
+  {v:'2026-12-21',t:'21 December 2026',items:[
+    ['🏠','Your own room','New tab in Who I’m becoming: create and decorate your own private room, with a bed, sofa, tea table, L-shaped desk, a long shelf, a balcony, lots of plants and day, dusk or night lighting. Edit it any time. Knock on each other’s door to visit when you’re let in.'],
+    ['⚔️','Quests in the master list','Your main quest, side quests and wild card for the week now show up in the master list, so you can tick them off from there.'],
     ['🎨','Our colours','Pick your own colour from the ☰ menu. You see your partner’s colour and they see yours.'],
     ['🎈','Play together','New in Fun together: a weekly challenge, Guess my day, and Draw it.'],
     ['🌈','Colour hunt','Teal is now rare, there are 8 new colours (burgundy, navy, lavender, peach, grey, cream, olive and coral), and the 15th of every month is Rainbow day when any colour counts.'],
@@ -3507,7 +3527,7 @@ $('timemodal').onclick=e=>{ if(e.target===$('timemodal')) $('timemodal').classLi
 
 /* ---------- 📋 Master list: everything left to do today, from every place, in one list ---------- */
 const ML={done:false,items:[]};
-const ML_SEC=[['pray','🕌 Prayers'],['habit','✅ Habits'],['task','📝 To-do & errands'],['chore:home','🏠 Home maintenance'],['chore:care','🧴 Self-care'],['chore:grow','🌱 Self-improvement'],['class','🧑‍🏫 Classes & study'],['step','🎯 Goal steps'],['p25','🌟 Personal growth (private)']];
+const ML_SEC=[['pray','🕌 Prayers'],['habit','✅ Habits'],['task','📝 To-do & errands'],['chore:home','🏠 Home maintenance'],['chore:care','🧴 Self-care'],['chore:grow','🌱 Self-improvement'],['class','🧑‍🏫 Classes & study'],['step','🎯 Goal steps'],['quest','⚔️ This week’s quests (private)'],['p25','🌟 Personal growth (private)']];
 function masterItems(){
   const d=todayStr(), I=[], add=(sec,ico,t,done,sub,fn)=>I.push({sec,ico,t,done:!!done,sub:sub||'',fn});
   if(!isPeriod(me.uid,d)) PRAYERS.forEach(([id,l])=>add('pray','🕌',l,has('prayer_',id,me.uid,d),'',()=>toggleLog('prayer_',id)));
@@ -3518,6 +3538,7 @@ function masterItems(){
   myDocs('class').filter(f=>f.date===d).sort((a,b)=>(a.time||'').localeCompare(b.time||'')).forEach(f=>add('class','🧑‍🏫',`${f.time?f.time+' ':''}${f.student||''}${f.title?' · '+f.title:''}`,f.done,'',()=>updateDoc(pRef(f.id),{done:!f.done})));
   myDocs('acad').forEach(g=>(g.topics||[]).forEach((t,i)=>{ if(t.d===d) add('class','📚',`${g.subject}: ${t.t}`,t.done,'',()=>{ const T=g.topics.map(x=>({...x})); T[i].done=!T[i].done; return updateDoc(pRef(g.id),{topics:T}); }); }));
   goals.forEach(g=>stepsOf(g).forEach((x,i)=>{ if(!x.done) add('step','🎯',x.t,false,g.title,()=>stepSet(g.id,i,true)); }));
+  p25Quests().forEach(q=>add('quest',q.ic,q.t,q.done,q.sub,()=>p25QuestToggle(q.id)));
   p25Tasks().forEach(t=>add('p25',t.ic,t.t,t.done,t.cat,()=>p25Toggle(t.id)));
   return I;
 }
