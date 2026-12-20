@@ -1043,6 +1043,11 @@ function feedItems(){
     else if(f.kind==='jarnote'&&f.to===me.uid) t=[`${who} left you a note 🫙`,'Pull it from the love jar'];
     else if(f.kind==='dua'&&f.by===pid) t=[`${who} added a dua 🤲`,f.title];
     else if(f.kind==='wish'&&f.by===pid) t=[`${who} added to When we meet`,f.title];
+    else if(f.kind==='chal'&&f.uid===pid) t=[`${who} finished this week’s challenge 🎯`,f.note||''];
+    else if(f.kind==='gmd'&&f.uid===pid) t=[`${who} locked in their answers 🕵️`,'Come and guess their day'];
+    else if(f.kind==='gmdg'&&f.uid===pid) t=[`${who} guessed your day 👀`,''];
+    else if(f.kind==='dround'&&f.by===pid) t=[`${who} picked a drawing prompt 🎨`,f.prompt];
+    else if(f.kind==='draw'&&f.uid===pid) t=[`${who} finished their drawing ✏️`,'Draw yours to see it'];
     else if(f.kind==='colour'&&f.uid===pid) t=[`${who} found something ${String(f.colour||'').toLowerCase()} 🎨`,f.note||'Sent a photo 📷'];
     if(t) out.push({key:f.id+'@'+f.at,at:f.at,title:t[0],text:t[1]});
   }
@@ -1341,14 +1346,27 @@ function renderQuran(pid){
 }
 
 /* ---------- fun together ---------- */
-const COLOURS=[['Red','#d62839'],['Orange','#f77f00'],['Yellow','#f2b134'],['Green','#2a9d4a'],['Blue','#2563eb'],['Purple','#7a5cff'],
+const COLOURS_OLD=[['Red','#d62839'],['Orange','#f77f00'],['Yellow','#f2b134'],['Green','#2a9d4a'],['Blue','#2563eb'],['Purple','#7a5cff'],
   ['Pink','#e0457b'],['White','#f5f5f5'],['Black','#1a1a1a'],['Brown','#8b5a2b'],['Teal','#1f9d8f'],['Gold','#d4a017']];
+/* everyday colours (no teal) */
+const COLOURS_COMMON=[['Red','#d62839'],['Orange','#f77f00'],['Yellow','#f2b134'],['Green','#2a9d4a'],['Blue','#2563eb'],['Purple','#7a5cff'],
+  ['Pink','#e0457b'],['White','#f5f5f5'],['Black','#1a1a1a'],['Brown','#8b5a2b'],['Gold','#d4a017'],
+  ['Burgundy','#800020'],['Navy','#1d2f6f'],['Lavender','#b39ddb'],['Peach','#ffb38a'],['Grey','#8e8e93'],['Cream','#f3e5c0'],['Olive','#708238'],['Coral','#ff6f61']];
+const COLOUR_TEAL=['Teal','#1f9d8f'];
+const COLOUR_RAINBOW=['Rainbow','linear-gradient(135deg,#d62839,#f77f00,#f2b134,#2a9d4a,#2563eb,#7a5cff)'];  /* the 15th of every month: any colour counts */
+const TEAL_EVERY=45;                 /* teal only shows up about once every 6 to 7 weeks */
+const COLOUR_NEW_FROM='2026-12-21';  /* days before this keep their old colour so history doesn't change */
+const COLOURS=COLOURS_COMMON.concat([COLOUR_TEAL,['Rainbow','#e0457b']]);
 const IDEAS=['Watch a movie together on a call','Cook the same recipe and compare','Send a voice note story of your day',
   'Play an online game together','Write each other a letter','Make a shared playlist','Quiz each other: 20 questions',
   'Look at the moon at the same time','Virtual walk on a video call'];
 function colourForDate(ds){
   const [y,m,dd]=ds.split('-').map(Number);
-  return COLOURS[Math.floor(Date.UTC(y,m-1,dd)/86400000)%COLOURS.length];
+  const n=Math.floor(Date.UTC(y,m-1,dd)/86400000);
+  if(ds<COLOUR_NEW_FROM) return COLOURS_OLD[n%COLOURS_OLD.length];
+  if(ds.slice(8)==='15') return COLOUR_RAINBOW;
+  if(n%TEAL_EVERY===0) return COLOUR_TEAL;
+  return COLOURS_COMMON[n%COLOURS_COMMON.length];
 }
 function colourOfDay(){ return colourForDate(todayStr()); }
 const colourDoc=(uid,d)=>fun.find(f=>f.kind==='colour'&&f.uid===uid&&f.date===d);
@@ -1439,14 +1457,15 @@ function findHTML(f){
     ${f.photoId?`<div><img class="fimg" data-ph="${f.photoId}" ${photoCache[f.photoId]?`src="${photoCache[f.photoId]}"`:''} alt="Photo of what ${esc(nameOf(f.uid))} found"></div>`:''}
     ${f.uid===me.uid?`<div style="margin-top:6px"><button class="btn ghost small" data-fdel="${f.id}">Delete</button></div>`:''}</div>`;
 }
+const huntWord=c=>c==='Rainbow'?'colourful':c.toLowerCase();
 function colourTodayHTML(pid,cname,chex){
   const d=todayStr(), mine=findsOf(me.uid,d), theirs=pid?findsOf(pid,d):[];
   const all=[...mine,...theirs].sort((x,y)=>(x.at||0)-(y.at||0));
   return `<div class="card">
     <div class="row" style="gap:16px"><span class="swatch" style="background:${chex}"></span>
       <div><h3>Colour hunt: ${cname}</h3>
-      <p class="muted" style="margin:4px 0 0">Find things that are ${cname.toLowerCase()} near you today. Add as many as you like, with a photo if you want.</p></div></div>
-    <div class="row" style="margin-top:12px"><input id="cf" style="flex:1;min-width:200px" placeholder="e.g. a ${cname.toLowerCase()} door on my street" value="${esc(findDraft)}">
+      <p class="muted" style="margin:4px 0 0">${cname==='Rainbow'?'🌈 Rainbow day! Any colour counts today. Find the most colourful things near you.':'Find things that are '+cname.toLowerCase()+' near you today.'} Add as many as you like, with a photo if you want.</p></div></div>
+    <div class="row" style="margin-top:12px"><input id="cf" style="flex:1;min-width:200px" placeholder="e.g. a ${huntWord(cname)} door on my street" value="${esc(findDraft)}">
       <label class="btn ghost" style="cursor:pointer">📷 ${pendingPhoto?'Change photo':'Add photo'}<input id="cp" type="file" accept="image/*" class="hidden"></label>
       <button class="btn" id="cs">Add</button></div>
     ${pendingPhoto?`<div><img class="fimg" src="${pendingPhoto}" alt="Photo to add"><button class="btn ghost small" id="cpx" style="margin-top:6px">Remove photo</button></div>`:''}
@@ -1516,7 +1535,7 @@ async function makeCollage(name){
     const x=gap+col*(cell+gap), y=head+gap+row*(cell+cap+gap);
     const k=Math.max(cell/img.width,cell/img.height), sw=cell/k, sh=cell/k;
     g.drawImage(img,(img.width-sw)/2,(img.height-sh)/2,sw,sh,x,y,cell,cell);
-    g.fillStyle=f.uid===me.uid?'#e0457b':'#1f9d8f'; g.fillRect(x,y+cell,cell,6);
+    g.fillStyle=f.uid===me.uid?(accOf(me.uid)||'#e0457b'):(accOf(f.uid)||'#1f9d8f'); g.fillRect(x,y+cell,cell,6);
     g.fillStyle='#24203b'; g.font='500 24px "DM Sans",sans-serif';
     let t=(nameOf(f.uid)+(f.note?': '+f.note:'')).trim();
     if(g.measureText(t).width>cell-8){ while(t.length>1&&g.measureText(t+'…').width>cell-8) t=t.slice(0,-1); t+='…'; }
@@ -2375,7 +2394,7 @@ function renderFun(pid){
       <button class="btn ghost small" data-x="${f.id}">Delete</button></div>`;
   const starters=ideas.length===0?`<p class="muted" style="margin:10px 0 0">Tap to add a starter idea:</p><div class="chips">`+
     IDEAS.map((t,i)=>`<button class="chip" data-s="${i}">${esc(t)}</button>`).join('')+`</div>`:'';
-  $('v-fun').innerHTML=`
+  $('v-fun').innerHTML=`${playCard(pid)}
     <div class="card" style="margin-top:14px"><h3>Things to do together</h3>
       <p class="muted" style="margin:4px 0 0">Tick one off when you’ve done it together.</p>
       <div class="row" style="margin-top:10px"><input id="ii" style="flex:1;min-width:200px" placeholder="Add an idea"><button class="btn" id="ia">Add</button></div>
@@ -2388,7 +2407,201 @@ function renderFun(pid){
   $('v-fun').querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>addIdea(IDEAS[b.dataset.s]));
   $('v-fun').querySelectorAll('[data-id]').forEach(b=>b.onclick=()=>toggleIdea(ideas.find(f=>f.id===b.dataset.id)));
   $('v-fun').querySelectorAll('[data-x]').forEach(b=>b.onclick=()=>deleteIdea(b.dataset.x));
-  bindWishes();
+  bindWishes(); playBind(pid);
+}
+
+/* ---------- play together: weekly challenge, guess my day, draw it ---------- */
+const CHALLENGES=[
+  'Send a photo of something that reminded you of your partner',
+  'Learn one new word in your partner’s favourite language and use it in a sentence',
+  'Write three things you love about your partner and send them',
+  'Each of you drinks an extra glass of water every day this week and reports back',
+  'Send a voice note singing (badly) a line of a song you both know',
+  'Take a photo of the sky at the same time on the same day',
+  'Tell your partner something you’ve never told them before',
+  'Cook or order the same dish on the same evening and compare',
+  'Send a 10 second video of your view right now',
+  'Make each other a tiny playlist of 3 songs (send the names)',
+  'Go for a 10 minute walk at the same time and share one thing you noticed',
+  'Share your most embarrassing school memory',
+  'Say a dua for each other and tell them you did',
+  'Send a picture of what you looked like as a child',
+  'Pick a movie quote and have your partner guess the movie',
+  'Compliment your partner on something that’s not their looks',
+  'Each learn one fun fact and teach it to the other',
+  'Send a photo of your workspace or study corner',
+  'Plan an imaginary perfect day together and write the schedule',
+  'Tell each other one thing you’re proud of this week',
+  'Send a good morning message that isn’t “good morning”',
+  'Try one new food or drink this week and rate it for the other',
+  'Share your favourite photo from your phone and tell its story',
+  'Write a short letter to your partner and send it',
+  'Both try to stay off your phones for one hour and tell each other how it went',
+  'Send three things you’re grateful for about your partner’s week'
+];
+const GMD_Q=['What did I eat for lunch?','Who did I talk to the most today?','What was the best part of my day?','What annoyed me today?','What was I doing at 5 pm?','What song was stuck in my head?','What am I wearing?','What am I looking forward to tomorrow?','What made me laugh today?','What did I snack on?','Where did I spend most of my day?','What did I think about before sleeping last night?'];
+const DRAW_PROMPTS=['Our future home','How I feel right now','Us as cartoon animals','Our dream holiday','The kitten’s big adventure','A funny monster','A dinner we’d cook together','My favourite place in the world','What we’ll look like at 80','A superhero version of me','The view from our window one day','Our wedding cake','A robot that does the chores','An animal that’s secretly us','The perfect cozy evening','A treasure map to our next date','Our hobby, but in space','Our house plants having a party'];
+const DRAW_COLOURS=['#222222','#d62839','#f77f00','#f2b134','#2a9d4a','#2563eb','#7a5cff','#e0457b','#8b5a2b','#ffffff'];
+let playOpen=null;
+const PL={ga:['','',''],gg:['','',''],cn:'',sk:{strokes:[],color:'#222222',size:5}};
+const monOf=ds=>{ const [y,m,d]=ds.split('-').map(Number); const dt=new Date(y,m-1,d); dt.setDate(dt.getDate()-((dt.getDay()+6)%7)); return fmt(dt); };
+const weekIdx=wk=>{ const [y,m,d]=wk.split('-').map(Number); return Math.floor(Date.UTC(y,m-1,d)/864e5/7); };
+const chalOf=wk=>CHALLENGES[weekIdx(wk)%CHALLENGES.length];
+const chalDoc=(uid,wk)=>fun.find(f=>f.kind==='chal'&&f.uid===uid&&f.week===wk);
+const gmdQs=d=>{ const [y,m,dd]=d.split('-').map(Number); const n=Math.floor(Date.UTC(y,m-1,dd)/864e5); return [0,1,2].map(k=>GMD_Q[(n*3+k)%GMD_Q.length]); };
+const gmdDoc=(uid,d)=>fun.find(f=>f.kind==='gmd'&&f.uid===uid&&f.date===d);
+const gmdgDoc=(uid,d)=>fun.find(f=>f.kind==='gmdg'&&f.uid===uid&&f.date===d);
+const drRounds=()=>fun.filter(f=>f.kind==='dround').sort((a,b)=>(b.at||0)-(a.at||0));
+const drDoc=(uid,rid)=>fun.find(f=>f.kind==='draw'&&f.uid===uid&&f.round===rid);
+function playBadge(k,pid){
+  if(!pid) return false;
+  if(k==='chal') return !chalDoc(me.uid,monOf(todayStr()));
+  if(k==='gmd'){ const d=todayStr(); return !!gmdDoc(pid,d)&&!gmdgDoc(me.uid,d); }
+  const r=drRounds()[0]; return !!r&&!drDoc(me.uid,r.id);
+}
+function playCard(pid){
+  const tiles=[['chal','🎯','Weekly challenge'],['gmd','🕵️','Guess my day'],['draw','🎨','Draw it']];
+  return `<div class="card" style="margin-top:14px"><h3>Play together</h3>
+    <p class="muted" style="margin:4px 0 0">Little activities for when you feel like it. No streaks, no pressure.</p>
+    <div class="ptiles">${tiles.map(t=>`<button class="ptile ${playOpen===t[0]?'on':''}" data-pl="${t[0]}"><span class="pe">${t[1]}</span>${t[2]}${playBadge(t[0],pid)?'<i class="pdot" aria-label="Something is waiting"></i>':''}</button>`).join('')}</div>
+    ${playOpen==='chal'?chalHTML(pid):playOpen==='gmd'?gmdHTML(pid):playOpen==='draw'?drawHTML(pid):''}</div>`;
+}
+/* --- weekly challenge --- */
+function chalHTML(pid){
+  const wk=monOf(todayStr()), mine=chalDoc(me.uid,wk), theirs=pid?chalDoc(pid,wk):null;
+  const both=new Set(); for(const f of fun) if(f.kind==='chal'&&f.uid===me.uid&&pid&&chalDoc(pid,f.week)) both.add(f.week);
+  const state=r=>r?`✅ ${esc(r.note||'done')}`:'<span class="muted">not yet</span>';
+  return `<div class="pbody"><p class="muted" style="margin:0">This week’s challenge (it changes every Monday)</p>
+    <p style="font-size:18px;margin:6px 0 10px"><b>${esc(chalOf(wk))}</b></p>
+    ${mine?`<div class="find" style="border-left:4px solid var(--me)"><b>${esc(nameOf(me.uid))}</b>: ${state(mine)} <button class="btn ghost small" data-chu="1" style="margin-left:6px">Undo</button></div>`
+      :`<div class="row"><input id="chn" style="flex:1;min-width:180px" placeholder="How did it go? (optional)" value="${esc(PL.cn)}"><button class="btn" id="chd">We did it ✓</button></div>`}
+    ${pid?`<div class="find" style="border-left:4px solid var(--you)"><b>${esc(nameOf(pid))}</b>: ${state(theirs)}</div>`:''}
+    ${mine&&theirs?'<p style="margin:10px 0 0">🎉 You both did it this week!</p>':''}
+    <p class="muted" style="margin:10px 0 0;font-size:14px">${both.size?`Challenges you’ve both finished: <b>${both.size}</b>`:'Finish one together to start your collection.'}</p></div>`;
+}
+async function chalDone(){
+  const wk=monOf(todayStr()); const note=($('chn')?$('chn').value:'').trim().slice(0,140); PL.cn='';
+  await setDoc(doc(cref(),'fun',`chal_${wk}_${me.uid}`),{kind:'chal',week:wk,uid:me.uid,note,at:Date.now()}); toast('Nice 🎯');
+}
+async function chalUndo(){ const wk=monOf(todayStr()), d=chalDoc(me.uid,wk); if(d) await deleteDoc(doc(cref(),'fun',d.id)); }
+/* --- guess my day --- */
+function gmdHTML(pid){
+  const d=todayStr(), qs=gmdQs(d), mine=gmdDoc(me.uid,d), theirs=pid?gmdDoc(pid,d):null, myG=pid?gmdgDoc(me.uid,d):null;
+  let h=`<div class="pbody"><p class="muted" style="margin:0">Answer about your own day. Your partner tries to guess, then you compare. Today’s questions:</p>`;
+  if(!mine){
+    h+=qs.map((q,i)=>`<label class="plab">${esc(q)}<input data-ga="${i}" value="${esc(PL.ga[i])}" placeholder="Your answer"></label>`).join('')+`<button class="btn" id="gal" style="margin-top:10px">Lock in my answers 🔒</button>`;
+  } else {
+    h+=`<div class="find" style="border-left:4px solid var(--me)">Your answers are locked in 🔒</div>`;
+  }
+  if(pid){
+    h+=`<h4 class="ph">Guess ${esc(nameOf(pid))}’s day</h4>`;
+    if(!theirs) h+=`<div class="find muted">Waiting for ${esc(nameOf(pid))} to answer today’s questions.</div>`;
+    else if(!myG) h+=qs.map((q,i)=>`<label class="plab">${esc(q.replace(/\bam I\b/g,'is '+nameOf(pid)).replace(/\bI\b/g,nameOf(pid)).replace(/\bmy\b/g,nameOf(pid)+'’s').replace(/\bme\b/g,nameOf(pid)))}<input data-gg="${i}" value="${esc(PL.gg[i])}" placeholder="Your guess"></label>`).join('')+`<button class="btn" id="ggo" style="margin-top:10px">Reveal 👀</button>`;
+    else h+=gmdReveal(qs,theirs,myG,pid,true);
+    const theirG=gmdgDoc(pid,d);
+    if(mine&&theirG){ h+=`<h4 class="ph">${esc(nameOf(pid))}’s guesses about you</h4>`+gmdReveal(qs,mine,theirG,me.uid,false); }
+  }
+  const past=fun.filter(f=>f.kind==='gmdg'&&f.date!==d).sort((a,b)=>b.date.localeCompare(a.date)).slice(0,6);
+  if(past.length) h+=`<p class="muted" style="margin:14px 0 0;font-size:14px">Earlier rounds: ${past.map(g=>`${esc(nameOf(g.uid))} got ${(g.hit||[]).filter(Boolean).length}/3 (${esc(g.date.slice(5))})`).join(' · ')}</p>`;
+  return h+'</div>';
+}
+function gmdReveal(qs,ans,g,aboutUid,canScore){
+  return qs.map((q,i)=>{ const ok=!!(g.hit||[])[i];
+    return `<div class="find"><small class="muted">${esc(q)}</small><br>Answer: <b>${esc((ans.a||[])[i]||'(blank)')}</b><br>Guess: ${esc((g.g||[])[i]||'(blank)')}
+      ${canScore?`<br><button class="btn ghost small" data-gh="${i}" style="margin-top:4px">${ok?'✅ Got it':'Count it as right?'}</button>`:`<span style="float:right">${ok?'✅':'❌'}</span>`}</div>`; }).join('')+
+    `<p style="margin:8px 0 0">Score: <b>${(g.hit||[]).filter(Boolean).length}/3</b></p>`;
+}
+async function gmdLock(){
+  const d=todayStr(), a=PL.ga.map(x=>x.trim().slice(0,100));
+  if(a.some(x=>!x)){ toast('Answer all three first'); return; }
+  await setDoc(doc(cref(),'fun',`gmd_${d}_${me.uid}`),{kind:'gmd',date:d,uid:me.uid,a,at:Date.now()}); PL.ga=['','','']; toast('Locked in 🔒');
+}
+async function gmdGuess(pid){
+  const d=todayStr(), g=PL.gg.map(x=>x.trim().slice(0,100));
+  if(g.some(x=>!x)){ toast('Guess all three first'); return; }
+  await setDoc(doc(cref(),'fun',`gmdg_${d}_${me.uid}`),{kind:'gmdg',date:d,uid:me.uid,about:pid,g,hit:[false,false,false],at:Date.now()}); PL.gg=['','',''];
+}
+async function gmdHit(i){
+  const d=todayStr(), g=gmdgDoc(me.uid,d); if(!g) return; const hit=[...(g.hit||[false,false,false])]; hit[i]=!hit[i];
+  await updateDoc(doc(cref(),'fun',g.id),{hit});
+}
+/* --- draw it --- */
+function drawHTML(pid){
+  const r=drRounds()[0];
+  let h=`<div class="pbody"><p class="muted" style="margin:0">Each of you draws the same prompt. You see each other’s drawing once you’ve both finished.</p>`;
+  if(!r) return h+`<button class="btn" id="drn" style="margin-top:10px">Give us a prompt 🎲</button></div>`;
+  const mine=drDoc(me.uid,r.id), theirs=pid?drDoc(pid,r.id):null;
+  h+=`<p style="font-size:18px;margin:8px 0"><b>Draw: ${esc(r.prompt)}</b> <button class="btn ghost small" id="drn">New prompt 🎲</button></p>`;
+  if(!mine){
+    h+=`<canvas id="skc" width="600" height="450" class="skc" aria-label="Drawing area"></canvas>
+      <div class="skbar">${DRAW_COLOURS.map(c=>`<button class="skcol ${PL.sk.color===c?'on':''}" data-skc="${c}" style="background:${c}" aria-label="Colour ${c}"></button>`).join('')}
+      <input type="range" id="sks" min="2" max="24" value="${PL.sk.size}" aria-label="Brush size"></div>
+      <div class="row" style="margin-top:8px"><button class="btn ghost small" id="sku">Undo</button><button class="btn ghost small" id="skx">Clear</button><button class="btn" id="sks2">Save my drawing</button></div>
+      ${theirs?`<div class="find muted">${esc(nameOf(pid))} has finished theirs 🎨</div>`:''}`;
+  } else if(pid&&!theirs){
+    h+=`<div class="find muted">Your drawing is saved. Waiting for ${esc(nameOf(pid))} to finish theirs…</div><button class="btn ghost small" data-drx="${mine.id}" style="margin-top:8px">Redraw mine</button>`;
+  } else {
+    h+=drPair(r,pid);
+    h+=`<button class="btn ghost small" data-drx="${mine.id}" style="margin-top:8px">Redraw mine</button>`;
+  }
+  const past=drRounds().slice(1).filter(x=>drDoc(me.uid,x.id)&&(!pid||drDoc(pid,x.id))).slice(0,4);
+  if(past.length) h+=`<h4 class="ph">Earlier drawings</h4>`+past.map(x=>`<p class="muted" style="margin:10px 0 0"><b>${esc(x.prompt)}</b></p>`+drPair(x,pid)).join('');
+  return h+'</div>';
+}
+function drPair(r,pid){
+  const img=(uid)=>{ const f=drDoc(uid,r.id); return f?`<figure class="drf"><img class="fimg drimg" data-ph="${f.photoId}" ${photoCache[f.photoId]?`src="${photoCache[f.photoId]}"`:''} alt="Drawing by ${esc(nameOf(uid))}"><figcaption class="muted">${esc(nameOf(uid))}</figcaption></figure>`:''; };
+  return `<div class="drpair">${img(me.uid)}${pid?img(pid):''}</div>`;
+}
+function skRedraw(c){
+  const x=c.getContext('2d'); x.fillStyle='#fff'; x.fillRect(0,0,c.width,c.height); x.lineCap='round'; x.lineJoin='round';
+  for(const s of PL.sk.strokes){ x.strokeStyle=s.c; x.lineWidth=s.w; x.beginPath(); s.p.forEach((p,i)=>i?x.lineTo(p[0],p[1]):x.moveTo(p[0],p[1])); if(s.p.length===1) x.lineTo(s.p[0][0]+.1,s.p[0][1]); x.stroke(); }
+}
+function skBind(){
+  const c=$('skc'); if(!c) return; skRedraw(c);
+  let cur=null;
+  const pos=e=>{ const r=c.getBoundingClientRect(); return [(e.clientX-r.left)*c.width/r.width,(e.clientY-r.top)*c.height/r.height]; };
+  c.onpointerdown=e=>{ e.preventDefault(); window._drawing=true; try{ c.setPointerCapture(e.pointerId); }catch(_){} cur={c:PL.sk.color,w:PL.sk.size,p:[pos(e)]}; PL.sk.strokes.push(cur); skRedraw(c); };
+  c.onpointermove=e=>{ if(!cur) return; e.preventDefault(); cur.p.push(pos(e)); skRedraw(c); };
+  const end=()=>{ if(!cur) return; cur=null; window._drawing=false; if(pendingRender){ pendingRender=false; render(); } };
+  c.onpointerup=end; c.onpointercancel=end; c.onpointerleave=end;
+  $('v-fun').querySelectorAll('[data-skc]').forEach(b=>b.onclick=()=>{ PL.sk.color=b.dataset.skc; $('v-fun').querySelectorAll('[data-skc]').forEach(x=>x.classList.toggle('on',x===b)); });
+  $('sks').oninput=e=>{ PL.sk.size=+e.target.value; };
+  $('sku').onclick=()=>{ PL.sk.strokes.pop(); skRedraw(c); };
+  $('skx').onclick=()=>{ PL.sk.strokes=[]; skRedraw(c); };
+  $('sks2').onclick=async()=>{
+    if(!PL.sk.strokes.length){ toast('Draw something first'); return; }
+    const r=drRounds()[0]; if(!r) return;
+    let out=c.toDataURL('image/jpeg',0.7); if(out.length>800000) out=c.toDataURL('image/jpeg',0.45);
+    const pid2=randId();
+    try{ await setDoc(doc(cref(),'photos',pid2),{data:out,uid:me.uid,at:Date.now()}); photoCache[pid2]=out; }
+    catch(e){ toast('Could not save the drawing. Check your Firestore rules.'); return; }
+    await setDoc(doc(cref(),'fun',`draw_${r.id}_${me.uid}`),{kind:'draw',round:r.id,uid:me.uid,photoId:pid2,at:Date.now()});
+    PL.sk.strokes=[]; toast('Saved 🎨');
+  };
+}
+async function drNew(){
+  const last=drRounds()[0]; let p; do{ p=DRAW_PROMPTS[Math.floor(Math.random()*DRAW_PROMPTS.length)]; }while(last&&p===last.prompt&&DRAW_PROMPTS.length>1);
+  PL.sk.strokes=[];
+  await addDoc(collection(cref(),'fun'),{kind:'dround',prompt:p,by:me.uid,at:Date.now()});
+}
+async function drRedo(id){
+  const f=fun.find(x=>x.id===id); if(!f||!confirm('Delete your drawing and draw again?')) return;
+  await deleteDoc(doc(cref(),'fun',id)); if(f.photoId){ try{ await deleteDoc(doc(cref(),'photos',f.photoId)); }catch(e){} }
+}
+function playBind(pid){
+  const el=$('v-fun'); if(!el) return;
+  el.querySelectorAll('[data-pl]').forEach(b=>b.onclick=()=>{ playOpen=playOpen===b.dataset.pl?null:b.dataset.pl; render(); });
+  if($('chd')) $('chd').onclick=chalDone;
+  if($('chn')) $('chn').oninput=e=>{ PL.cn=e.target.value; };
+  el.querySelectorAll('[data-chu]').forEach(b=>b.onclick=chalUndo);
+  el.querySelectorAll('[data-ga]').forEach(i=>i.oninput=e=>{ PL.ga[+i.dataset.ga]=e.target.value; });
+  el.querySelectorAll('[data-gg]').forEach(i=>i.oninput=e=>{ PL.gg[+i.dataset.gg]=e.target.value; });
+  if($('gal')) $('gal').onclick=gmdLock;
+  if($('ggo')) $('ggo').onclick=()=>gmdGuess(pid);
+  el.querySelectorAll('[data-gh]').forEach(b=>b.onclick=()=>gmdHit(+b.dataset.gh));
+  if($('drn')) $('drn').onclick=drNew;
+  el.querySelectorAll('[data-drx]').forEach(b=>b.onclick=()=>drRedo(b.dataset.drx));
+  skBind(); loadPhotos();
 }
 
 /* ---------- our kitten ---------- */
@@ -2992,6 +3205,67 @@ const closeMenu=()=>{ menuEl.classList.add('hidden'); menuBtn.setAttribute('aria
 menuBtn.onclick=e=>{ e.stopPropagation(); const open=menuEl.classList.toggle('hidden')===false; menuBtn.setAttribute('aria-expanded',String(open)); };
 menuEl.onclick=e=>{ if(e.target.closest('button')) closeMenu(); };
 document.addEventListener('click',e=>{ if(!menuEl.contains(e.target)) closeMenu(); });
+
+/* ---------- our colours (accent per person) + what's new ---------- */
+const ACC_DEFAULT_ME='#e0457b', ACC_DEFAULT_YOU='#1f9d8f';
+const ACC_PRESETS=[['Rose','#e0457b'],['Burgundy','#800020'],['Red','#d62839'],['Coral','#e8604c'],['Orange','#e07b00'],['Gold','#b8860b'],['Olive','#708238'],['Green','#2a9d4a'],['Teal','#1f9d8f'],['Sky','#2f8fd8'],['Blue','#2563eb'],['Navy','#1d2f6f'],['Purple','#7a5cff'],['Plum','#8e3b8f'],['Lavender','#9b87d6'],['Brown','#8b5a2b'],['Slate','#5b6b7f']];
+const hexRgb=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));
+const mixHex=(a,b,t)=>{ const A=hexRgb(a),B=hexRgb(b); return '#'+A.map((v,i)=>Math.round(v*(1-t)+B[i]*t).toString(16).padStart(2,'0')).join(''); };
+const accOf=uid=>{ const c=couple&&couple.accents&&couple.accents[uid]; return /^#[0-9a-f]{6}$/i.test(c||'')?c:null; };
+function applyAccents(){
+  if(!couple||!me) return;
+  const pid=partnerId(), dark=!!(window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches), r=document.documentElement.style;
+  const m=accOf(me.uid)||ACC_DEFAULT_ME, y=(pid&&accOf(pid))||ACC_DEFAULT_YOU, soft=c=>dark?mixHex(c,'#16132a',.72):mixHex(c,'#ffffff',.86);
+  r.setProperty('--me',m); r.setProperty('--you',y); r.setProperty('--me-soft',soft(m)); r.setProperty('--you-soft',soft(y)); r.setProperty('--me-2',mixHex(m,'#ffffff',.25));
+  const tc=document.querySelector('meta[name="theme-color"]'); if(tc) tc.setAttribute('content',m);
+}
+async function setAccent(uid,hex){
+  try{ await updateDoc(cref(),{[`accents.${uid}`]:hex}); }
+  catch(e){ console.error(e); toast('Couldn’t save the colour. Check your connection and Firestore rules.'); }
+}
+function renderAcc(){
+  const pid=partnerId(), ids=[me.uid];
+  $('accdesc').textContent=pid?`Pick your own colour. ${nameOf(pid)} picks theirs, and you each see the other’s choice.`:'Pick your colour.';
+  $('accbody').innerHTML=ids.map(uid=>{ const cur=accOf(uid), eff=cur||(uid===me.uid?ACC_DEFAULT_ME:ACC_DEFAULT_YOU);
+    return `<div class="accrow"><h4><span class="accdot" style="background:${eff}"></span>${uid===me.uid?'Me':esc(nameOf(uid))}</h4>
+      <div class="accsw">${ACC_PRESETS.map(p=>`<button data-au="${uid}" data-ac="${p[1]}" class="${eff.toLowerCase()===p[1]?'on':''}" style="background:${p[1]}" aria-label="${p[0]}" title="${p[0]}"></button>`).join('')}</div>
+      <button class="btn ghost small" data-ar="${uid}" style="margin-top:8px">Back to default</button></div>`; }).join('');
+  $('accbody').querySelectorAll('[data-ac]').forEach(b=>b.onclick=async()=>{
+    const u=b.dataset.au, c=b.dataset.ac;
+    await setAccent(u,c); const pp=partnerId(); if(pp&&accOf(pp)===c) toast('That’s the same colour as '+nameOf(pp)+'’s'); });
+  $('accbody').querySelectorAll('[data-ar]').forEach(b=>b.onclick=()=>setAccent(b.dataset.ar,''));
+}
+$('editcolours').onclick=()=>{ renderAcc(); $('accmodal').classList.remove('hidden'); };
+$('accclose').onclick=()=>$('accmodal').classList.add('hidden');
+$('accmodal').onclick=e=>{ if(e.target===$('accmodal')) $('accmodal').classList.add('hidden'); };
+
+const WHATS_NEW=[
+  {v:'2026-12-20b',t:'20 December 2026',items:[
+    ['🎨','Our colours','Pick your own colour from the ☰ menu. You see your partner’s colour and they see yours.'],
+    ['🎈','Play together','New in Fun together: a weekly challenge, Guess my day, and Draw it.'],
+    ['🌈','Colour hunt','Teal is now rare, there are 8 new colours (burgundy, navy, lavender, peach, grey, cream, olive and coral), and the 15th of every month is Rainbow day when any colour counts.'],
+    ['✨','What’s new','This page. A dot shows on ☰ when there’s something new.']
+  ]}
+];
+const wnSeen=()=>{ try{ return localStorage.getItem('rr_wn')||''; }catch(e){ return ''; } };
+function updateWnDot(){
+  const n=wnSeen()!==WHATS_NEW[0].v; $('menubtn').classList.toggle('wn-dot',n); $('wnbadge').classList.toggle('hidden',!n);
+  let bar=document.getElementById('wnbar');
+  if(n&&!bar){
+    const host=document.querySelector('.duorow'); if(!host) return;
+    bar=document.createElement('button'); bar.id='wnbar'; bar.type='button'; bar.setAttribute('aria-label','See what is new');
+    bar.innerHTML='<span class="wnstar">✨</span><span class="wntxt"><b>What’s new!</b> Tap to see the latest updates</span><span class="wngo">See →</span>';
+    bar.onclick=()=>$('whatsnew').click();
+    host.parentNode.insertBefore(bar,host);
+  } else if(!n&&bar){ bar.remove(); }
+}
+$('whatsnew').onclick=()=>{
+  $('wnbody').innerHTML=WHATS_NEW.map(r=>`<p class="muted" style="margin:10px 0 0">${esc(r.t)}</p>`+r.items.map(i=>`<div class="wnitem"><b>${i[0]} ${esc(i[1])}</b><span>${esc(i[2])}</span></div>`).join('')).join('');
+  $('wnmodal').classList.remove('hidden'); try{ localStorage.setItem('rr_wn',WHATS_NEW[0].v); }catch(e){} updateWnDot();
+};
+$('wnclose').onclick=()=>$('wnmodal').classList.add('hidden');
+$('wnmodal').onclick=e=>{ if(e.target===$('wnmodal')) $('wnmodal').classList.add('hidden'); };
+updateWnDot();
 document.addEventListener('keydown',e=>{ if(e.key==='Escape') closeMenu(); });
 
 /* ---------- tabs ---------- */
@@ -3086,6 +3360,7 @@ function snapRender(){
 }
 /* True while a text box, textarea or dropdown has focus ANYWHERE (including the planner, kitten and nickname screens). */
 function isTyping(){
+  if(window._drawing) return true;
   const a=document.activeElement; if(!a||a===document.body) return false; const t=a.tagName;
   return t==='TEXTAREA'||t==='SELECT'||!!a.isContentEditable||(t==='INPUT'&&!/^(checkbox|radio|range|button|submit|reset|file|color)$/i.test(a.type));
 }
@@ -3094,6 +3369,7 @@ document.addEventListener('focusout',()=>{ if(pendingRender){ pendingRender=fals
 function render(){ const sy=window.scrollY; try{ renderCore(); } finally { if(Math.abs(window.scrollY-sy)>2) window.scrollTo(0,sy); } }
 function renderCore(){
   if(!couple || !me) return;
+  applyAccents(); if(!$('accmodal').classList.contains('hidden')) renderAcc();
   const ae=document.activeElement;
   if(isTyping()){ pendingRender=true; return; }
   document.body.classList.toggle('solo',isApart());
@@ -3305,7 +3581,7 @@ function renderToday(){
       ${prev?`<div style="margin-top:10px"><button class="btn small" id="tsame">${sameSleepLabel(prev)}</button></div>`:''}
       <div class="row" style="margin-top:10px"><label>Bed <input type="time" id="tsb" style="width:130px"></label><label>Woke <input type="time" id="tsw" style="width:130px"></label><button class="btn small" id="tsadd">Add</button></div></div>
     <div class="card" style="margin-top:12px"><div class="row" style="gap:14px"><span class="swatch" style="background:${chex}"></span><div><h3>Colour of the day: ${cname}</h3><p class="muted" style="margin:4px 0 0">You’ve found ${n} today.</p></div></div>
-      <div class="row" style="margin-top:12px"><input id="tcf" style="flex:1;min-width:150px" placeholder="e.g. a ${cname.toLowerCase()} door" value="${esc(findDraft)}"><label class="btn ghost small" style="cursor:pointer">📷 ${pendingPhoto?'Change':'Photo'}<input id="tcp" type="file" accept="image/*" class="hidden"></label><button class="btn small" id="tcadd">Add</button></div>
+      <div class="row" style="margin-top:12px"><input id="tcf" style="flex:1;min-width:150px" placeholder="e.g. a ${huntWord(cname)} door" value="${esc(findDraft)}"><label class="btn ghost small" style="cursor:pointer">📷 ${pendingPhoto?'Change':'Photo'}<input id="tcp" type="file" accept="image/*" class="hidden"></label><button class="btn small" id="tcadd">Add</button></div>
       ${pendingPhoto?`<div><img class="fimg" src="${pendingPhoto}" alt="Photo to add"><button class="btn ghost small" id="tcpx" style="margin-top:6px">Remove photo</button></div>`:''}</div>`;
   const P=$('v-today'); if(P.__h===tHtml) return; const psc=P.scrollTop; P.__h=tHtml; P.innerHTML=tHtml; P.scrollTop=psc;
   $('tclose').onclick=()=>setT(false);

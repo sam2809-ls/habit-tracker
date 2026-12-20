@@ -66,6 +66,8 @@
             <span class="muted" id="codeInfo"></span>
             <button id="editname">Edit my name</button>
             <button id="editnick">Nicknames</button>
+            <button id="editcolours">🎨 Our colours</button>
+            <button id="whatsnew">✨ What’s new <span class="wnbadge hidden" id="wnbadge">NEW</span></button>
             <button id="bkup">💾 Back up my data</button>
             <button id="bkrest">Restore from a backup</button>
             <input type="file" id="bkfile" accept=".json,application/json" hidden>
@@ -143,6 +145,21 @@
 <div id="notifmodal" class="modal hidden" role="dialog" aria-modal="true" aria-label="Updates and notifications">
   <div class="card"><div id="notifbody"></div>
     <div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn ghost small" id="notifclose">Done</button></div></div>
+</div>
+<div id="accmodal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="acch">
+  <div class="card">
+    <h3 id="acch">Our colours 🎨</h3>
+    <p class="muted" id="accdesc" style="margin:4px 0 8px"></p>
+    <div id="accbody"></div>
+    <div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn ghost small" id="accclose">Done</button></div>
+  </div>
+</div>
+<div id="wnmodal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="wnh">
+  <div class="card">
+    <h3 id="wnh">What’s new ✨</h3>
+    <div id="wnbody"></div>
+    <div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn ghost small" id="wnclose">Close</button></div>
+  </div>
 </div>
 <div id="nickmodal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="nickh">
   <div class="card">
