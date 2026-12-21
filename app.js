@@ -16,7 +16,7 @@ import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, createUserWith
 import { getFirestore, initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, getDoc, setDoc, updateDoc, deleteDoc, addDoc, collection, query, where,
   onSnapshot, arrayUnion, serverTimestamp, getDocs } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { initP25, renderP25, p25Progress, p25Week, p25Summary, p25View, p25Look, p25Tasks, p25Toggle, p25Quests, p25QuestToggle } from "./p25.js?v=18";
-import { initStudy, renderStudy, stopStudyAmb, renderBubble, openStudy, studyMode } from "./study.js?v=34";
+import { initStudy, renderStudy, stopStudyAmb, renderBubble, openStudy, studyMode } from "./study.js?v=37";
 
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
@@ -410,8 +410,7 @@ async function registerPush(){
   }catch(e){ setPushState(false,'Something went wrong: '+((e&&(e.code||e.message))||'unknown')); }
 }
 async function sendPushTest(){
-  const id='pushtest_'+Date.now();
-  try{ await setDoc(doc(cref(),'fun',id),{kind:'pushtest',uid:me.uid,at:Date.now()}); toast('Test sent. It should pop up in a few seconds.'); setTimeout(()=>deleteDoc(doc(cref(),'fun',id)).catch(()=>{}),15000); }
+  try{ await addDoc(collection(cref(),'outbox'),{kind:'pushtest',by:me.uid,at:Date.now()}); toast('Test sent. It should pop up in a few seconds.'); }
   catch(e){ toast('Couldn’t send the test'); }
 }
 let waitT=0;
@@ -788,6 +787,7 @@ const RESULT={worked:'💗 It worked',partly:'🙂 Partly worked',failed:'😢 I
 async function addProblem(title,details){
   if(!title.trim()) return;
   await addDoc(collection(cref(),'fun'),{kind:'problem',title:title.trim(),details:details.trim(),by:me.uid,status:'open',at:Date.now()});
+  outbox({kind:'problem',title:title.trim().slice(0,120)});
   notifyPartner(`${pn()} added a problem`,'Open the Problems tab to help 🤍');
   toast('Added');
 }
@@ -956,9 +956,12 @@ function ago(t){
   const h=Math.round(m/60); if(h<24) return h+' h ago';
   return Math.round(h/24)+' d ago';
 }
+/* Notifications: the app drops a tiny note in couples/{id}/outbox. The server only wakes up for those notes (and deletes them), never for ordinary saves. */
+async function outbox(o){ try{ if(!me||!profile||!profile.coupleId) return; await addDoc(collection(cref(),'outbox'),{...o,by:me.uid,at:Date.now()}); }catch(e){ console.error(e); } }
 async function setNow(emoji,text){
   if(!text.trim()) return;
   { const cur=statusOf(me.uid); if(cur&&cur.src){ toast('You’re in a Workroom or prayer session. End it first.'); return; } }
+  { const cur=statusOf(me.uid), em=(emoji||'').trim()||'💭'; if(!cur||cur.text!==text.trim()||cur.emoji!==em) outbox({kind:'status',emoji:em,text:text.trim()}); }
   await setDoc(doc(cref(),'fun',`status_${me.uid}`),{kind:'status',uid:me.uid,emoji:(emoji||'').trim()||'💭',text:text.trim(),at:Date.now()});
   { const n=pn(), L=[`${n} just updated their status 💗`,`${n} changed their status 🥰`,`New status from ${n} 💞`,`${n} is up to something new 👀`];
     notifyPartner(L[Math.floor(Math.random()*L.length)],'Open Road to Ready to see'); }
@@ -1234,6 +1237,7 @@ function autoNudge(pid){
 async function sendNudge(pid,text){
   if(!text.trim()) return;
   await addDoc(collection(cref(),'fun'),{kind:'nudge',from:me.uid,to:pid,text:text.trim(),at:Date.now(),seen:false});
+  outbox({kind:'nudge',text:text.trim().slice(0,200)});
   notifyPartner(`${pn()} sent you a nudge 💌`,'Open Road to Ready to read it');
   nudgeCustom=false; nudgeText=''; nudgeSeed++;
   toast('Sent 💌');
@@ -1424,6 +1428,7 @@ async function addFind(name,note){
     catch(e){ toast('Could not save the photo. Check your Firestore rules.'); return; }
   }
   await addDoc(collection(cref(),'fun'),{kind:'colour',date:d,uid:me.uid,colour:name,note,photoId,at:Date.now()});
+  outbox({kind:'colour',colour:String(name).slice(0,40),note:String(note||'').slice(0,120)});
   pendingPhoto=null; findDraft='';
   if(document.activeElement&&document.activeElement.blur) document.activeElement.blur();
   const gain=(mineCount<3?1:0)+(bonus?2:0);
@@ -3100,6 +3105,7 @@ async function saveMood(){
   const at=Date.now();
   try{ await setDoc(doc(cref(),'fun',`mood_${at}_${me.uid}`),{kind:'mood',uid:me.uid,at,date:todayStr(),w:main.w,e:main.e,z:main.z,more:rest,tags:MS.tags,why:MS.why.trim().slice(0,600)}); }
   catch(e){ toast('Could not save. Try again.'); return; }
+  outbox({kind:'mood',w:main.w,e:main.e});
   toast(`Shared: ${[main,...rest].map(f=>f.e).join(' ')} ${main.w}${rest.length?` +${rest.length}`:''}`);
   flReset(); renderMood(); renderMoodChip();
 }
@@ -3970,7 +3976,7 @@ function renderGoals(){
 }
 
 initP25({apart:()=>isApart(),db,doc,getDoc,updateDoc,me:()=>me,habits:()=>hOf(me.uid),logs:()=>logs,goals:()=>goals,logKey,lastDays,todayStr,fmt,esc,toggle,bumpGoal,badge:updateBadge,prayers:d=>prayN(me.uid,d),ready:()=>couple?readiness():0,shareChar:sm=>{ if(!profile||!profile.coupleId||!me||(sm&&isApart())) return; const r=doc(cref(),'fun',`char_${me.uid}`); return sm ? setDoc(r,{kind:'char',uid:me.uid,...sm,at:Date.now()}) : deleteDoc(r); }});
-initStudy({period:()=>isPeriod(me.uid,todayStr()),autoTick,apart:()=>isApart(),energyOf:energyNow,ENL:()=>ENL,openEnergy,huntHTML:p=>{ const [cname,chex]=colourOfDay(); return colourTodayHTML(p,cname,chex)+colourStatsHTML(p)+colourHistoryHTML(p)+colourCollageHTML(); }, huntBind:()=>{ bindColour(colourOfDay()[0]); loadPhotos(); }, isSick:()=>isSick(me.uid,todayStr()),setSick:on=>setSick(todayStr(),on),openQuran:m=>{ quranRead=m; setQ(true); render(); },db,doc,setDoc,updateDoc,deleteDoc,collection,onSnapshot,status:u=>statusOf(u),todayStr,logged:id=>has('prayer_',id,me.uid,todayStr()),toast,me:()=>me,couple:()=>couple,cid:()=>profile&&profile.coupleId,pid:partnerId,nameOf,av:u=>avSm[u]&&avSm[u].av,esc,$,render,goTab,tab:()=>tab});
+initStudy({period:()=>isPeriod(me.uid,todayStr()),autoTick,apart:()=>isApart(),energyOf:energyNow,ENL:()=>ENL,openEnergy,huntHTML:p=>{ const [cname,chex]=colourOfDay(); return colourTodayHTML(p,cname,chex)+colourStatsHTML(p)+colourHistoryHTML(p)+colourCollageHTML(); }, huntBind:()=>{ bindColour(colourOfDay()[0]); loadPhotos(); }, isSick:()=>isSick(me.uid,todayStr()),setSick:on=>setSick(todayStr(),on),openQuran:m=>{ quranRead=m; setQ(true); render(); },db,doc,setDoc,updateDoc,deleteDoc,collection,onSnapshot,outbox:o=>outbox(o),status:u=>statusOf(u),todayStr,logged:id=>has('prayer_',id,me.uid,todayStr()),toast,me:()=>me,couple:()=>couple,cid:()=>profile&&profile.coupleId,pid:partnerId,nameOf,av:u=>avSm[u]&&avSm[u].av,esc,$,render,goTab,tab:()=>tab});
 setInterval(()=>{ if(couple&&me&&!document.hidden) render(); },60000);
   { const orig=renderKitBox;
   renderKitBox=function(){
